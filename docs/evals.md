@@ -24,6 +24,20 @@ flowchart LR
 | `scripts.eval_workflows` | `evals/financial_workflows.jsonl` | the general agent, its tools or `ANALYSIS_GUIDE` |
 
 - [Request routing](#request-routing)
+
+**On the API providers (December 2026).** The live evals have not yet been run on OpenRouter (`openai/gpt-oss-120b`), the hosted copy's default, or on OpenAI (`gpt-5.4-mini`), its backup. Scores so far are for `ca-mode` on Ollama. Once `OPENROUTER_API_KEY` and `OPENAI_API_KEY` are in `.env`, run each live eval with `--provider openrouter` and `--provider openai` and record the scores here:
+
+```bash
+set -a; source .env; set +a
+python -m scripts.eval_router --provider openrouter
+python -m scripts.eval_tasks --provider openrouter --runs 3
+python -m scripts.eval_tasks --dataset evals/multi_step.jsonl --provider openrouter --runs 3
+python -m scripts.eval_workflows --provider openrouter --runs 3
+python -m scripts.eval_investigations --provider openrouter --delay 0 --runs 3
+python -m scripts.eval_numbers --provider openrouter --delay 0
+```
+
+The scripts turn `AI_FALLBACK_PROVIDER` off, so each score belongs to the provider named. Groq's free tier (8K tokens a minute) cannot fit the general agent's prompt and tools (`request_too_large`), so `--provider groq` needs a paid tier for `eval_workflows`.
 - [Portfolio numbers](#portfolio-numbers)
 - [Portfolio change investigations](#portfolio-change-investigations)
 - [Task contracts](#task-contracts)

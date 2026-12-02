@@ -297,10 +297,21 @@ def test_deleting_profile_removes_consents(client, signed_in):
 
 def test_notice_mentions_ai_providers_and_permanent_loss():
     text = json.dumps(privacy.NOTICE)
-    assert "OpenAI or Groq" in text
-    assert "With Ollama the model runs" in text and "not sent to any AI company" in text
+    assert "OpenRouter, OpenAI or Groq" in text
+    assert "with Ollama does the model run" in text and "nothing is sent to an AI company" in text
     assert "hosted copy" in text and "someone you trust" in text
     assert "recovery code" in text and "cannot be recovered" in text
+
+
+def test_notice_says_a_hosted_copy_sends_answers_to_openrouter_and_openai():
+    # 2026-12-02.1: answers moved from Ollama on the operator's Mac to an API provider with a fallback.
+    sections = {item["title"]: item["body"] for item in privacy.NOTICE}
+    questions = sections["Where your questions go"]
+    assert "not a computer of whoever runs it" in questions
+    assert "OpenRouter by default, and OpenAI when OpenRouter fails" in questions
+    assert "do not keep or train on it" in questions  # agent.request_extras asks for data_collection deny
+    assert "operator's own machine" not in json.dumps(privacy.NOTICE)
+    assert privacy.POLICY_VERSION == "2026-12-02.1"
 
 
 def test_notice_covers_backups_cloudflare_and_credits(monkeypatch):
@@ -325,7 +336,7 @@ def test_notice_covers_backups_cloudflare_and_credits(monkeypatch):
     assert "monthly credits" in limits_text and "top-up credits" in limits_text
     assert "in progress" in limits_text
     assert "credits used this month" in sections["What whoever runs CA Mode can see"]
-    assert privacy.POLICY_VERSION == "2026-11-17.2"
+    assert privacy.POLICY_VERSION == "2026-12-02.1"
 
 
 def test_capture_finishing_after_switch_to_private_is_not_stored(client, signed_in):
@@ -352,7 +363,7 @@ def test_notice_mentions_logos():
     assert "shared" in logos and "export" in logos and "letter" in logos
     assert "up to 10" in logos and "network address" in logos and "signed" in logos
     assert "(logo.dev)" not in logos and "never your name, your amounts or your other holdings" not in logos
-    assert privacy.POLICY_VERSION == "2026-11-17.2"
+    assert privacy.POLICY_VERSION == "2026-12-02.1"
 
 
 def test_notice_names_the_tax_slab():

@@ -38,6 +38,8 @@ if __name__ == "__main__":
     os.environ.setdefault("REQUEST_ROUTER", "keywords")  # Measure answers, not routing; REQUEST_ROUTER=model includes it.
     # These cases script the previous loop and planner; scripts.eval_workflows measures the general agent.
     os.environ.setdefault("AGENT_GRAPH_ENABLED", "false")
+    # Measure the provider asked for: a fallback provider (AI_FALLBACK_PROVIDER) would hide its failures.
+    os.environ["AI_FALLBACK_PROVIDER"] = ""
 
 import argparse  # noqa: E402
 import asyncio  # noqa: E402
@@ -53,7 +55,7 @@ from typing import Any, Final  # noqa: E402
 
 import httpx  # noqa: E402
 
-from app import agent, goal_portfolio, mcp_client, snapshots, tasks  # noqa: E402
+from app import agent, goal_portfolio, mcp_client, model_gate, snapshots, tasks  # noqa: E402
 from app.agent_events import summarize  # noqa: E402
 from app.context import task_parts, wants_goal_calculator  # noqa: E402
 from scripts.eval_numbers import mentions  # noqa: E402
@@ -162,6 +164,8 @@ def scripted_replies(script: list[dict[str, Any]]) -> list[dict[str, Any] | Exce
         for _ in range(int(step.get("repeat", 1))):
             if step.get("raise") == "timeout":
                 replies.append(httpx.ReadTimeout(""))
+            elif "status" in step:  # A provider that is down or rate limited (HTTP 429/5xx); model_gate retries it once.
+                replies.append({"_status": int(step["status"]), "error": {"message": "unavailable", "type": "server_error"}})
             elif "error" in step:  # A provider error body, answered with HTTP 500 (e.g. Ollama's tool-call parse error).
                 replies.append({"_status": 500, "error": {"message": step["error"], "type": "api_error"}})
             else:
@@ -172,7 +176,7 @@ def scripted_replies(script: list[dict[str, Any]]) -> list[dict[str, Any] | Exce
 @contextlib.contextmanager
 def scripted_provider(script: list[dict[str, Any]]) -> Iterator[None]:
     replies = scripted_replies(script)
-    original = agent.httpx.AsyncClient
+    original, original_backoff = agent.httpx.AsyncClient, model_gate.BACKOFF_SECONDS
 
     class Client:
         def __init__(self, **kwargs: Any) -> None:
@@ -193,11 +197,11 @@ def scripted_provider(script: list[dict[str, Any]]) -> Iterator[None]:
             status = reply.pop("_status", 200)
             return httpx.Response(status, json=reply, request=httpx.Request("POST", url))
 
-    agent.httpx.AsyncClient = Client
+    agent.httpx.AsyncClient, model_gate.BACKOFF_SECONDS = Client, 0
     try:
         yield
     finally:
-        agent.httpx.AsyncClient = original
+        agent.httpx.AsyncClient, model_gate.BACKOFF_SECONDS = original, original_backoff
 
 
 # ── Running and grading ────────────────────────────────────────────────────────
