@@ -360,6 +360,40 @@ def default_provider() -> str:
     return configured[0]["id"] if configured else "openai"
 
 
+# Provider failures worth answering on the fallback: the provider is down, slow, misconfigured or out of quota,
+# or (Groq) the request is beyond its input budget. Never ModelBusy (CA Mode's own queue), the chat deadline,
+# INDmoney errors or the model's own behaviour (a malformed tool call, no account tool, an empty answer).
+FAILOVER_CODES: Final = frozenset({
+    "provider_unreachable", "provider_timeout", "provider_bad_response", "provider_not_configured", "request_too_large",
+})
+FAILOVER_HTTP_STATUSES: Final = frozenset({401, 403, 404, 408, 409, 429})
+# Failing over with less of the chat budget left than this would only end in chat_deadline.
+MIN_FAILOVER_SECONDS: Final = 20
+
+
+def fallback_provider(provider: str) -> str | None:
+    """``AI_FALLBACK_PROVIDER`` when it names a configured provider other than ``provider``, else None."""
+    name = os.getenv("AI_FALLBACK_PROVIDER", "").strip().lower()
+    if not name or name == provider:
+        return None
+    definition = PROVIDERS.get(name)
+    if definition is None:
+        logger.warning("fallback_provider_unknown", extra={"provider": name[:40]})
+        return None
+    return name if _is_configured(definition) else None
+
+
+def failover_worthy(error: dict[str, Any] | None) -> bool:
+    """Whether a run's last error is the provider failing (fail over), not the question or CA Mode itself."""
+    if not error or error.get("auth_failed"):
+        return False
+    code = error.get("code")
+    if code in FAILOVER_CODES:
+        return True
+    status = error.get("http_status")
+    return code == "provider_error" and isinstance(status, int) and (status >= 500 or status in FAILOVER_HTTP_STATUSES)
+
+
 def _unverified_numbers(
     content: str, messages: list[dict[str, Any]], message: str, saved_context: SavedContext | None,
 ) -> list[str]:
@@ -943,7 +977,7 @@ async def _plan_model_call(
             run.fell_back = True
             return
         yield "error", {"message": f"{config['label']} request failed: HTTP {response.status_code} {response.text[:800]}",
-                        "code": "provider_error"}
+                        "code": "provider_error", "http_status": response.status_code}
         run.stopped = True
         return
     try:
@@ -1288,7 +1322,7 @@ async def _provider_call(
             yield "_completion", {"ok": False, "error": problem, "code": "context_too_small"}
             return
     if not response.is_success:
-        yield "_completion", {"ok": False, "code": "provider_error",
+        yield "_completion", {"ok": False, "code": "provider_error", "http_status": response.status_code,
                               "error": f"{config['label']} request failed: HTTP {response.status_code} {response.text[:800]}"}
         return
     try:
@@ -1400,7 +1434,12 @@ async def stream_agent(
     if saved_context and saved_context.items and not force_account_data:
         yield "context", {"items": list(saved_context.items)}
 
-    config = provider_config(provider)
+    try:
+        config = provider_config(provider)
+    except RuntimeError as exc:
+        yield "error", {"message": str(exc), "code": "provider_not_configured"}
+        yield "done", {}
+        return
     context = context if agent_type == "portfolio" else _finance_context(context)
     session = None
     tools: list[dict[str, Any]] = []
@@ -1606,7 +1645,7 @@ async def stream_agent(
 
                 if not response.is_success:
                     yield "error", {"message": f"{config['label']} request failed: HTTP {response.status_code} {response.text[:800]}",
-                                    "code": "provider_error"}
+                                    "code": "provider_error", "http_status": response.status_code}
                     yield "done", {}
                     return
 
@@ -1730,12 +1769,14 @@ class AgentResult(str):
 
     def __new__(
         cls, answer: str, trace: list[dict[str, Any]], events: list[dict[str, Any]] | None = None,
-        verdict: dict[str, Any] | None = None,
+        verdict: dict[str, Any] | None = None, provider: str | None = None,
     ):
         value = super().__new__(cls, answer)
         value.trace = trace
         value.events = events or []
         value.verdict = verdict
+        # The provider that answered: the fallback when the answer failed over (``AI_FALLBACK_PROVIDER``).
+        value.provider = provider
         return value
 
 
@@ -1745,9 +1786,10 @@ class AgentRunError(RuntimeError):
     def __init__(
         self, message: str, trace: list[dict[str, Any]], *, auth_failed: bool = False,
         events: list[dict[str, Any]] | None = None, verdict: dict[str, Any] | None = None,
-        code: str | None = None, retry_after: int | None = None,
+        code: str | None = None, retry_after: int | None = None, provider: str | None = None,
     ):
         super().__init__(message)
+        self.provider = provider
         self.trace = trace
         self.auth_failed = auth_failed
         # The failing event's code: "model_busy" (with retry_after seconds) and "chat_deadline" become 503/504.
@@ -1818,7 +1860,8 @@ class _TraceBuilder:
         elif event_type == "tool_result" and recorded:
             self._finish_tool(recorded)
         elif event_type == "retry":
-            self.finish_model_step("completed")
+            if payload.get("reason") != "model_retry":  # A retried call is still the same model step.
+                self.finish_model_step("completed")
             self.steps.append({"kind": "retry", "status": "completed", "reason": payload.get("reason", ""),
                                **({"detail": recorded["detail"]} if recorded and recorded.get("detail") else {})})
         elif event_type == "validation" and recorded:
@@ -1876,12 +1919,15 @@ def _notifier(on_event: Callable[[str, dict[str, Any]], None] | None) -> Callabl
 
 def _contract_verdict(
     contract: tasks.TaskContract | None, recorder: RunRecorder, answer: str, trace: _TraceBuilder,
-    notify: Callable[[str, dict[str, Any]], None] | None = None,
+    notify: Callable[[str, dict[str, Any]], None] | None = None, *, since: int = 0,
 ) -> dict[str, Any] | None:
-    """Evaluate the run against its contract and record the result as a validation event and trace step."""
+    """Evaluate the run against its contract and record the result as a validation event and trace step.
+
+    ``since`` is the first recorded event of the attempt that answered (after a failover, the fallback's), so a
+    failed attempt's calls never count against the contract's budgets."""
     if contract is None:
         return None
-    verdict = tasks.evaluate(contract, tasks.facts_from_events(recorder.events, answer))
+    verdict = tasks.evaluate(contract, tasks.facts_from_events(recorder.events[since:], answer))
     failed = [f"{item['check']}: {item.get('detail', item['outcome'])}" for item in verdict["checks"] if item["outcome"] == "failed"]
     check = {
         "check": "task_contract", "outcome": "passed" if verdict["status"] == "met" else "failed",
@@ -1912,30 +1958,67 @@ async def run_agent(
     """Collect the answer, the trace, the recorded events and the contract verdict from the agent event stream.
 
     `on_event` hears every `(event_type, payload)` as it happens, then the task-contract validation; a listener
-    that raises is logged once and never changes the answer."""
+    that raises is logged once and never changes the answer.
+
+    A model call that ``model_gate`` retried is recorded as a ``retry`` event (``model_retry``) after its result.
+    When the answer fails because the provider failed (``failover_worthy``) and ``AI_FALLBACK_PROVIDER`` names
+    another configured provider, the whole answer runs once more on it, after a ``retry`` event
+    (``provider_failover``). An answer, a refusal included, is never run again."""
     notify = _notifier(on_event)
     answer_parts: list[str] = []
     recorder = RunRecorder()
     trace = _TraceBuilder()
     contract: tasks.TaskContract | None = None
     last_error: dict[str, Any] | None = None
+    retried: list[dict[str, Any]] = []
+    fallback = fallback_provider(provider)
+    current = provider
+    since = 0
 
-    async for event_type, payload in stream_agent(
-        message, mcp_url, token, history, agent_type, provider, context=context, saved_context=saved_context,
-        plan_parts=plan_parts, **({"on_draft": on_draft} if on_draft else {}),
-    ):
-        if event_type == "contract":
-            contract = payload["contract"]
+    def record(event_type: str, payload: dict[str, Any]) -> None:
         recorded = recorder.add(event_type, payload)
         trace.add(event_type, payload, recorded)
         notify(event_type, payload)
-        if event_type == "content":
-            answer_parts.append(payload.get("text", ""))
-        elif event_type == "error":
-            last_error = payload
+
+    def record_retries() -> None:
+        while retried:
+            record("retry", retried.pop(0))
+
+    with model_gate.retry_listener(retried.append):
+        while True:
+            async for event_type, payload in stream_agent(
+                message, mcp_url, token, history, agent_type, current, context=context, saved_context=saved_context,
+                plan_parts=plan_parts, **({"on_draft": on_draft} if on_draft else {}),
+            ):
+                # A retry happens inside a model call: record it after that call's result, so the result (and its
+                # tokens) closes the model step, or before the error when the retry failed too. (The general agent
+                # yields a call's events after the call, so its retries are already waiting at its model_call.)
+                if event_type in ("error", "done"):
+                    record_retries()
+                if event_type == "contract":
+                    contract = payload["contract"]
+                record(event_type, payload)
+                if event_type == "model_result":
+                    record_retries()
+                if event_type == "content":
+                    answer_parts.append(payload.get("text", ""))
+                elif event_type == "error":
+                    last_error = payload
+            record_retries()
+            left = model_gate.remaining()
+            if (answer_parts or fallback is None or current == fallback or not failover_worthy(last_error)
+                    or (left is not None and left < MIN_FAILOVER_SECONDS)):
+                break
+            failed_label = PROVIDERS[current]["label"]
+            logger.warning("provider_failover", extra={"provider": current, "fallback": fallback,
+                                                       "code": (last_error or {}).get("code")})
+            record("retry", {"reason": "provider_failover", "detail": (
+                f"{failed_label} failed ({(last_error or {}).get('code')}); answered with {PROVIDERS[fallback]['label']}")})
+            trace.finish_model_step("failed")
+            current, contract, last_error, since = fallback, None, None, len(recorder.events)
     trace.finish_model_step("completed")
     answer = "".join(answer_parts)
-    verdict = _contract_verdict(contract, recorder, answer, trace, notify)
+    verdict = _contract_verdict(contract, recorder, answer, trace, notify, since=since)
     if not answer:
         auth_failed = bool(last_error and last_error.get("auth_failed"))
         code = (last_error or {}).get("code")
@@ -1943,6 +2026,6 @@ async def run_agent(
         message_text = (last_error or {}).get("message") or "No answer was produced."
         raise AgentRunError(message_text, bounded_trace(trace.steps), auth_failed=auth_failed,
                             events=recorder.events, verdict=verdict, code=code,
-                            retry_after=(last_error or {}).get("retry_after"))
+                            retry_after=(last_error or {}).get("retry_after"), provider=current)
     recorder.terminate("refused" if contract and contract.task == "refusal" else "answered")
-    return AgentResult(answer, bounded_trace(trace.steps), recorder.events, verdict)
+    return AgentResult(answer, bounded_trace(trace.steps), recorder.events, verdict, provider=current)

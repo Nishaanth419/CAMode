@@ -61,13 +61,172 @@ async def test_slots_follow_ollama_num_parallel(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_cloud_providers_are_not_queued(monkeypatch):
+async def test_each_provider_has_its_own_queue(monkeypatch):
     monkeypatch.setenv("MODEL_QUEUE_SECONDS", "0.05")
     holder = asyncio.create_task(model_gate.call("ollama", lambda: slow(0.3)))
     await asyncio.sleep(0.01)
 
     assert (await model_gate.call("openai", lambda: slow(0))).is_success
     holder.cancel()
+
+
+@pytest.mark.parametrize(("env", "expected"), [
+    ({}, {"ollama": 1, "groq": 4, "openai": 4}),
+    ({"MODEL_CONCURRENCY_GROQ": "2", "MODEL_CONCURRENCY_OPENAI": "6"}, {"ollama": 1, "groq": 2, "openai": 6}),
+    ({"MODEL_CONCURRENCY": "3"}, {"ollama": 3, "groq": 4, "openai": 4}),  # the unsuffixed name stays Ollama's
+    ({"MODEL_CONCURRENCY_GROQ": "zero", "MODEL_CONCURRENCY_OPENAI": "0"}, {"ollama": 1, "groq": 4, "openai": 1}),
+])
+def test_each_provider_reads_its_own_concurrency(monkeypatch, env, expected):
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert {provider: model_gate.concurrency(provider) for provider in expected} == expected
+
+
+@pytest.mark.asyncio
+async def test_a_full_cloud_queue_turns_a_new_chat_away(monkeypatch):
+    monkeypatch.setenv("MODEL_CONCURRENCY_GROQ", "1")
+    monkeypatch.setenv("MODEL_QUEUE_SECONDS", "0.05")
+    holder = asyncio.create_task(model_gate.call("groq", lambda: slow(0.5)))
+    await asyncio.sleep(0.01)
+
+    with model_gate.chat_budget(30), pytest.raises(model_gate.ModelBusy):
+        await model_gate.call("groq", lambda: slow(0))
+    assert model_gate.status()["providers"]["groq"] == {"concurrency": 1, "waiting": 0}
+    holder.cancel()
+
+
+@pytest.mark.asyncio
+async def test_a_chat_admitted_by_one_provider_still_queues_for_another(monkeypatch):
+    monkeypatch.setenv("MODEL_CONCURRENCY_OPENAI", "1")
+    monkeypatch.setenv("MODEL_QUEUE_SECONDS", "0.05")
+    holder = asyncio.create_task(model_gate.call("openai", lambda: slow(0.5)))
+    await asyncio.sleep(0.01)
+
+    with model_gate.chat_budget(30):
+        await model_gate.call("groq", lambda: slow(0))  # admitted by Groq
+        with pytest.raises(model_gate.ModelBusy):  # a failover to OpenAI waits only the queue time for its first slot
+            await model_gate.call("openai", lambda: slow(0))
+    holder.cancel()
+
+
+def response(status, headers=None):
+    return httpx.Response(status, headers=headers or {}, request=httpx.Request("POST", "http://model/v1/chat/completions"))
+
+
+class Replies:
+    """A model that answers each call with the next item, raising it when it is an exception."""
+
+    def __init__(self, *items):
+        self.items = list(items)
+        self.calls = 0
+
+    async def __call__(self):
+        self.calls += 1
+        item = self.items.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [429, 502, 503, 504])
+async def test_a_transient_status_is_asked_again_once(status):
+    model, told = Replies(response(status), ok_response()), []
+    with model_gate.retry_listener(told.append):
+        result = await model_gate.call("groq", model)
+
+    assert result.is_success and model.calls == 2
+    assert told == [{"reason": "model_retry", "detail": f"groq answered HTTP {status}; asked again after 0 s"}]
+
+
+@pytest.mark.asyncio
+async def test_a_second_failure_is_returned_as_it_is():
+    model = Replies(response(503), response(503))
+    assert (await model_gate.call("openai", model)).status_code == 503 and model.calls == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 500])
+async def test_other_errors_are_not_retried(status):
+    # 400 and 500 are usually the model's own malformed tool call, which the agent handles; 401 will not change.
+    model = Replies(response(status))
+    assert (await model_gate.call("groq", model)).status_code == status and model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_after_is_honoured():
+    model = Replies(response(429, {"Retry-After": "0.2"}), ok_response())
+    started = time.monotonic()
+    assert (await model_gate.call("groq", model)).is_success
+    assert time.monotonic() - started >= 0.2
+
+
+@pytest.mark.asyncio
+async def test_a_long_retry_after_is_not_waited_for():
+    model = Replies(response(429, {"Retry-After": str(model_gate.MAX_RETRY_WAIT_SECONDS + 40)}))
+    assert (await model_gate.call("groq", model)).status_code == 429 and model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_no_retry_when_the_budget_has_no_room_for_it():
+    model = Replies(response(503))
+    with model_gate.chat_budget(model_gate.MIN_RETRY_SECONDS - 1):
+        assert (await model_gate.call("groq", model)).status_code == 503
+    assert model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_read_timeout_is_asked_again_and_a_second_one_raised():
+    told = []
+    with model_gate.retry_listener(told.append):
+        assert (await model_gate.call("groq", Replies(httpx.ReadTimeout(""), ok_response()))).is_success
+        with pytest.raises(httpx.ReadTimeout):
+            await model_gate.call("groq", Replies(httpx.ReadTimeout(""), httpx.ReadTimeout("")))
+    assert [item["reason"] for item in told] == ["model_retry", "model_retry"]
+
+
+@pytest.mark.asyncio
+async def test_a_connect_timeout_is_not_retried():
+    # The host is down or asleep: a second try only doubles the wait before the failover.
+    model = Replies(httpx.ConnectTimeout(""))
+    with pytest.raises(httpx.ConnectTimeout):
+        await model_gate.call("ollama", model)
+    assert model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_can_be_turned_off():
+    model = Replies(response(503))
+    assert (await model_gate.call("groq", model, retry=False)).status_code == 503 and model.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_the_slot_is_free_while_a_retry_waits(monkeypatch):
+    monkeypatch.setenv("MODEL_CONCURRENCY_GROQ", "1")
+    monkeypatch.setenv("MODEL_QUEUE_SECONDS", "0.1")
+    waiting = asyncio.create_task(model_gate.call("groq", Replies(response(429, {"Retry-After": "0.4"}), ok_response())))
+    await asyncio.sleep(0.05)
+
+    with model_gate.chat_budget(30):  # a new chat gets the slot within its 0.1 s queue wait
+        assert (await model_gate.call("groq", lambda: slow(0))).is_success
+    assert (await waiting).is_success
+
+
+@pytest.mark.parametrize(("headers", "expected"), [
+    ({"Retry-After": "7"}, 7.0),
+    ({"retry-after-ms": "1500", "Retry-After": "2"}, 1.5),
+    ({"Retry-After": "soon"}, None),
+    ({}, None),
+])
+def test_retry_after_is_read_as_seconds_or_milliseconds(headers, expected):
+    assert model_gate.retry_after_seconds(response(429, headers)) == expected
+
+
+def test_retry_after_may_be_an_http_date():
+    from email.utils import formatdate
+
+    seconds = model_gate.retry_after_seconds(response(503, {"Retry-After": formatdate(time.time() + 30, usegmt=True)}))
+    assert 25 <= seconds <= 31
 
 
 @pytest.mark.asyncio
