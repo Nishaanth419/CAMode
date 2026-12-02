@@ -1,0 +1,7 @@
+# Findings the image scan accepts for now. Each entry says why and expires, so CI fails again on that
+# date if the finding is still there. Prefer bumping the base image digest (Dependabot proposes it weekly).
+
+# libzstd1 (Debian package): fixed in 1.5.7+dfsg-1+deb13u1, not yet in any python:3.12-slim image
+# (checked 2026-12-02). Only OpenSSL links it (TLS certificate compression); the app never decompresses
+# zstd data with it. Upgrading it in the Dockerfile would break the digest-pinned, reproducible build.
+CVE-2026-124851 exp:2027-01-15
