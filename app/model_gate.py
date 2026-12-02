@@ -55,6 +55,10 @@ BACKOFF_SECONDS = 1.5
 MAX_RETRY_WAIT_SECONDS: Final = 20
 # The retry needs this much of the budget left after its wait to be worth sending.
 MIN_RETRY_SECONDS: Final = 10
+# Room a failover to AI_FALLBACK_PROVIDER needs (agent.MIN_FAILOVER_SECONDS). A timed-out call is retried only when a
+# second attempt as long as the first would still leave this much: a cloud call that hangs for its whole 120 s read
+# timeout in a 240 s budget is then not retried, and the fallback answers instead of the chat running out of time.
+FAILOVER_RESERVE_SECONDS: Final = 20
 
 
 def _env_number(name: str, default: float) -> float:
@@ -263,9 +267,9 @@ def _retry_wait(response: Any) -> float | None:
     return asked if asked is not None else BACKOFF_SECONDS
 
 
-def _budget_allows(wait: float) -> bool:
+def _budget_allows(wait: float, reserve: float = MIN_RETRY_SECONDS) -> bool:
     left = remaining()
-    return left is None or left - wait >= MIN_RETRY_SECONDS
+    return left is None or left - wait >= reserve
 
 
 def _notify_retry(provider: str, reason: str, detail: str) -> None:
@@ -287,11 +291,14 @@ async def call(provider: str, request: Callable[[], Awaitable[T]], *, retry: boo
     off: the router has the keyword rules instead); a second failure is returned or raised as it is. A response
     that is not an error marks the provider as last answering now.
     """
+    started = time.monotonic()
     try:
         response = await _admitted_call(provider, request)
     except httpx.TimeoutException as exc:
         # A connect timeout is a host that is down or asleep: asking again only doubles the wait.
-        if not retry or isinstance(exc, httpx.ConnectTimeout) or not _budget_allows(BACKOFF_SECONDS):
+        took = time.monotonic() - started
+        if (not retry or isinstance(exc, httpx.ConnectTimeout)
+                or not _budget_allows(BACKOFF_SECONDS + took, FAILOVER_RESERVE_SECONDS)):
             raise
         _notify_retry(provider, "model_retry", f"the {provider} call timed out; asked again")
         await asyncio.sleep(BACKOFF_SECONDS)

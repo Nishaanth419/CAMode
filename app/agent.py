@@ -398,7 +398,7 @@ FAILOVER_CODES: Final = frozenset({
 # 402: out of credits (OpenRouter).
 FAILOVER_HTTP_STATUSES: Final = frozenset({401, 402, 403, 404, 408, 409, 429})
 # Failing over with less of the chat budget left than this would only end in chat_deadline.
-MIN_FAILOVER_SECONDS: Final = 20
+MIN_FAILOVER_SECONDS: Final = model_gate.FAILOVER_RESERVE_SECONDS
 
 
 def fallback_provider(provider: str) -> str | None:

@@ -185,6 +185,35 @@ async def test_a_read_timeout_is_asked_again_and_a_second_one_raised():
     assert [item["reason"] for item in told] == ["model_retry", "model_retry"]
 
 
+class SlowTimeout(Replies):
+    """A model that hangs for ``seconds`` and then times out on reading."""
+
+    def __init__(self, seconds):
+        super().__init__()
+        self.seconds = seconds
+
+    async def __call__(self):
+        self.calls += 1
+        await asyncio.sleep(self.seconds)
+        raise httpx.ReadTimeout("")
+
+
+@pytest.mark.asyncio
+async def test_a_timeout_is_not_retried_when_a_second_one_would_leave_no_room_to_fail_over():
+    # Scaled down: a cloud call hangs for its 120 s read timeout in a 240 s budget. A retry of the same length
+    # would end the chat in chat_deadline; raising at once lets agent.run_agent fail over with the time left.
+    reserve = model_gate.FAILOVER_RESERVE_SECONDS
+    model = SlowTimeout(0.2)
+    with model_gate.chat_budget(reserve + 0.3), pytest.raises(httpx.ReadTimeout):
+        await model_gate.call("openrouter", model)
+    assert model.calls == 1
+    model = SlowTimeout(0.2)
+    with model_gate.chat_budget(reserve + 5), pytest.raises(httpx.ReadTimeout):
+        await model_gate.call("openrouter", model)
+    assert model.calls == 2
+    assert agent.MIN_FAILOVER_SECONDS == reserve
+
+
 @pytest.mark.asyncio
 async def test_a_connect_timeout_is_not_retried():
     # The host is down or asleep: a second try only doubles the wait before the failover.
