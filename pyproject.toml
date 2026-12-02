@@ -1,0 +1,146 @@
+# Tool configuration only: the app is not packaged (requirements*.txt hold the dependencies).
+# CI runs `ruff check` and `mypy` with these settings; the pinned versions are in requirements-dev.txt.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [".data", "frontend", "deploy", "ollama"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear, bandit (security), blind except and async pitfalls.
+# Import sorting (I) and pyupgrade (UP) are left out for now: their fixes would rewrite ~50 files.
+select = ["E", "W", "F", "B", "S", "BLE", "ASYNC"]
+# No formatter yet (`ruff format` would rewrite 133 files), so long lines are not flagged.
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, and their fixtures hold fake tokens and passwords.
+"tests/**" = ["S101", "S105", "S106", "S107"]
+
+# Baseline: findings that existed when ruff was adopted (2026-12-02). Every other rule applies to these
+# files, and new files get the whole set. Remove an entry once its file is cleaned up.
+# BLE001: broad excepts that keep a background job or optional sink from failing the request.
+# S608: SQL built from fixed table and column names, never from input.
+# S101: module-level invariant checks (brokers' read/write tool sets) and type-narrowing asserts.
+# S105: OAuth token endpoint URLs, not secrets.
+# B023: the lambdas are awaited within the same loop iteration (false positive).
+"app/accounts.py" = ["S105"]
+"app/agent.py" = ["BLE001", "B023"]
+"app/agent_graph.py" = ["B007"]
+"app/amfi.py" = ["S608", "BLE001"]
+"app/benchmarks.py" = ["BLE001"]
+"app/brokers.py" = ["S101", "BLE001", "B905"]
+"app/db.py" = ["S608"]
+"app/fund_data.py" = ["B023"]
+"app/logos.py" = ["S608", "BLE001"]
+"app/main.py" = ["S101", "BLE001", "F841"]
+"app/memory.py" = ["S608"]
+"app/options_math.py" = ["B905"]
+"app/snapshots.py" = ["BLE001"]
+"app/unlock.py" = ["S101"]
+"app/users.py" = ["S105", "S608", "S101"]
+"scripts/build_icons.py" = ["S607"]
+"scripts/eval_investigations.py" = ["ASYNC240"]
+"scripts/eval_router.py" = ["B905"]
+"scripts/eval_tasks.py" = ["B007"]
+"scripts/eval_workflows.py" = ["B007"]
+"scripts/inspect_broker_shapes.py" = ["BLE001"]
+"tests/conftest.py" = ["E402"]
+"tests/fixtures/indmoney_market.py" = ["S324"]
+# F821: `exc` is read after its except block, where Python has already unbound it (a latent NameError).
+"tests/test_agent_graph.py" = ["F821"]
+"tests/test_answer_draft.py" = ["F401"]
+"tests/test_broker_history.py" = ["S608", "F811"]
+"tests/test_broker_registry.py" = ["E402"]
+"tests/test_chat_stream.py" = ["E731", "ASYNC110"]
+"tests/test_goal_portfolio.py" = ["F401"]
+"tests/test_inspect_scripts.py" = ["F401"]
+"tests/test_logs.py" = ["S603"]
+"tests/test_public_pages.py" = ["S314"]
+"tests/test_vault.py" = ["S608"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+strict_equality = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+# No type information published.
+module = ["casparser", "casparser.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Strict on the modules that already pass it. Add a module here once it type-checks under --strict.
+# These are --strict's per-module flags spelled out: `strict = true` in an override applies to every module.
+# model_gate and privacy also pass, but are left lenient while the LLM API work changes them.
+module = [
+    "app.amfi",
+    "app.backup",
+    "app.broker_history",
+    "app.credits",
+    "app.db",
+    "app.goal_planning",
+    "app.housekeeping",
+    "app.investigation_checks",
+    "app.logs",
+    "app.mf_ledger",
+    "app.number_check",
+    "app.page_views",
+    "app.plans",
+    "app.public_pages",
+    "app.tasks",
+    "app.tool_results",
+    "app.unlock",
+]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+extra_checks = true
+
+[[tool.mypy.overrides]]
+# Baseline: modules with type errors when mypy was adopted (2026-12-02). They are still parsed and
+# their annotations used by other modules, but their own errors are not reported. Remove a module
+# from this list once `mypy` passes with it gone.
+module = [
+    "app.agent",
+    "app.agent_events",
+    "app.agent_runs",
+    "app.analysis_tools",
+    "app.benchmarks",
+    "app.broker_oauth",
+    "app.brokers",
+    "app.charts",
+    "app.chat_stream",
+    "app.chats",
+    "app.context",
+    "app.fund_data",
+    "app.goal_portfolio",
+    "app.goal_suitability",
+    "app.investigation_math",
+    "app.investigations",
+    "app.logos",
+    "app.main",
+    "app.memory",
+    "app.mf_math",
+    "app.mf_returns",
+    "app.mf_tax",
+    "app.options_math",
+    "app.planner",
+    "app.portfolio_math",
+    "app.price_action",
+    "app.sealing",
+    "app.snapshots",
+    "app.users",
+    "app.vault",
+]
+ignore_errors = true

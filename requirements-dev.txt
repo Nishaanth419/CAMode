@@ -1,3 +1,8 @@
 -r requirements.txt
 pytest==8.4.2
 pytest-asyncio==1.2.0
+pytest-cov==7.1.0
+# Lint, type check and dependency audit (CI runs all three; settings in pyproject.toml).
+ruff==0.17.6
+mypy==2.4.1
+pip-audit==2.10.1
