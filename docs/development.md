@@ -2,9 +2,15 @@
 
 [← Back to the README](../README.md)
 
+- [Python version](#python-version)
 - [Checks](#checks)
+- [Branch protection](#branch-protection)
 - [Troubleshooting](#troubleshooting)
 - [Project structure](#project-structure)
+
+## Python version
+
+CI and the image run Python 3.12, and `.python-version` says so for pyenv, uv and similar tools. Build the virtual environment with 3.12 too (`python3.12 -m venv .venv`, or `uv venv --python 3.12`), so a test or type check that passes locally also passes in CI. A newer Python (3.13, 3.14) may accept code that 3.12 rejects, or install different dependency builds.
 
 ## Checks
 
@@ -12,7 +18,10 @@
 python -m pip install -r requirements-dev.txt
 python -m compileall -q app tests
 for file in frontend/js/*.js; do node --check "$file"; done
-python -m pytest -q
+python -m pytest -q --cov=app --cov-fail-under=94   # CI's coverage floor
+ruff check .                     # lint (rules, and the baseline of older findings, in pyproject.toml)
+mypy                             # type check (strict on some modules, see pyproject.toml)
+pip-audit -r requirements.txt    # known vulnerabilities in the runtime dependencies
 node --test tests/js/*.test.js   # finance math, tax rules, rail insights, trace and Activity rendering (Node 18+)
 python -m scripts.eval_tasks     # task contracts on scripted replies, offline
 python -m scripts.eval_workflows # the general agent on scripted replies and fake INDmoney data, offline
@@ -24,12 +33,63 @@ The tests use mocked AI, INDmoney, and OAuth responses and a temporary database,
 
 ```mermaid
 flowchart LR
-    Push["Push or pull request"] --> CI["GitHub Actions CI<br/>compileall, pytest,<br/>node --check, node --test"]
-    CI -->|"main only, passed"| Publish["Publish image"]
+    Push["Push or pull request"] --> CI["GitHub Actions CI<br/>tests and coverage, ruff, mypy,<br/>pip-audit, gitleaks, hadolint,<br/>image build and Trivy scan"]
+    CI -->|"main only, passed"| Publish["Publish image<br/>(with SBOM and provenance)"]
     Publish --> Server["Server timer pulls it<br/>(see Hosting)"]
 ```
 
-GitHub Actions runs the compile, pytest, script syntax and frontend unit test checks on pushes and pull requests. Model-quality evals are in [Measuring the answers](evals.md). When changing frontend assets, bump the `?v=` cache-busters in `index.html` and `CACHE_NAME` in `sw.js`.
+GitHub Actions (`.github/workflows/ci.yml`, workflow name `CI`) runs these jobs in parallel on every push and pull request. A newer push to a pull request cancels the older run.
+
+| Job | What fails it |
+| --- | --- |
+| `test` | compileall, pytest, coverage of `app/` below **94%**, `node --check`, the Node tests |
+| `ruff` | a lint finding (`ruff check .`) |
+| `mypy` | a type error (`mypy`) |
+| `pip-audit` | a known vulnerability in `requirements.txt` |
+| `gitleaks` | a secret in the pull request's commits (on `main`: anywhere in the history) |
+| `hadolint` | a `Dockerfile` finding |
+| `image-scan` | a HIGH or CRITICAL Trivy finding in the built image that has a fix and is not in `.trivyignore` |
+
+`.github/workflows/codeql.yml` runs CodeQL on Python, JavaScript and the workflows (pull requests, pushes to `main`, and weekly). Dependabot (`.github/dependabot.yml`) opens weekly pull requests for pip, the actions and the base image, with minor and patch updates grouped. Every action is pinned to a commit SHA with its version in a comment.
+
+"Publish image" runs only after `CI` succeeds on `main`, so a new vulnerability in a dependency or the base image blocks deploys until it is fixed or accepted. Fix it by bumping the pin (or the base image digest). If no fix exists yet, accept it with a reason and an expiry: `--ignore-vuln <id>` on the pip-audit step, or a line in `.trivyignore`.
+
+Lint and type findings from before these checks were added are baselined, not fixed. In `pyproject.toml`, those files have per-file ruff ignores and those modules are listed under mypy's `ignore_errors`; new files get every rule. Remove a file from the baseline once it is clean, add a module to the strict mypy list once `mypy --strict` passes on it, and raise the coverage floor as coverage grows. Model-quality evals are in [Measuring the answers](evals.md). When changing frontend assets, bump the `?v=` cache-busters in `index.html` and `CACHE_NAME` in `sw.js`.
+
+## Branch protection
+
+`main` deploys to real users within minutes, so it should only move through a pull request whose checks passed. The repository owner sets this once; it is not stored in the repository.
+
+- **Required status checks**, with the branch up to date with `main` before merging: `test`, `ruff`, `mypy`, `pip-audit`, `gitleaks`, `hadolint`, `image-scan`, `Analyze (python)`, `Analyze (javascript-typescript)`, `Analyze (actions)`.
+- **No direct pushes to `main`**: a pull request is required (with zero required approvals, so a single maintainer can still merge), and the rules apply to admins too. Force pushes and deleting `main` are blocked.
+- **Linear history**: merge commits are not allowed on `main`, so merge pull requests with **Squash and merge** (or **Rebase and merge**). Turn the merge-commit button off so it is not offered.
+
+Apply it with the GitHub CLI, as the owner:
+
+```bash
+gh api --method PUT repos/Nishaanth419/CAMode/branches/main/protection --input - <<'JSON'
+{
+  "required_status_checks": {
+    "strict": true,
+    "contexts": ["test", "ruff", "mypy", "pip-audit", "gitleaks", "hadolint", "image-scan",
+                 "Analyze (python)", "Analyze (javascript-typescript)", "Analyze (actions)"]
+  },
+  "enforce_admins": true,
+  "required_pull_request_reviews": {"required_approving_review_count": 0},
+  "restrictions": null,
+  "required_linear_history": true,
+  "allow_force_pushes": false,
+  "allow_deletions": false,
+  "required_conversation_resolution": true
+}
+JSON
+```
+
+```bash
+gh repo edit Nishaanth419/CAMode --enable-merge-commit=false --enable-squash-merge --delete-branch-on-merge
+```
+
+Check the result with `gh api repos/Nishaanth419/CAMode/branches/main/protection`. When a job is renamed or added, update the list: a required check that never reports blocks every merge. In the repository settings, also turn on **Dependabot security updates** and **Private vulnerability reporting**.
 
 ## Troubleshooting
 
@@ -110,7 +170,7 @@ evals/             Versioned eval datasets (JSONL)
 scripts/           Evals, backups, plans, page views, icon build, INDmoney shape inspection
 tests/             pytest suites and fixtures; tests/js for the Node tests
 ollama/Modelfile   The ca-mode local model (gpt-oss:20b, 32k context)
-.github/workflows/ CI and "Publish image"
+.github/workflows/ CI, CodeQL and "Publish image" (dependabot.yml beside it)
 Dockerfile, docker-compose.yml  Container image and local Docker setup
 deploy/            Hosted setup: app + Cloudflare Tunnel (or Caddy), Ollama on the Mac over Tailscale, auto-update timer
 ```
