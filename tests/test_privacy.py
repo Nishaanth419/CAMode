@@ -297,18 +297,19 @@ def test_deleting_profile_removes_consents(client, signed_in):
 
 def test_notice_mentions_ai_providers_and_permanent_loss():
     text = json.dumps(privacy.NOTICE)
-    assert "OpenAI or Groq" in text
+    assert "OpenRouter, OpenAI or Groq" in text
     assert "with Ollama does the model run" in text and "nothing is sent to an AI company" in text
     assert "hosted copy" in text and "someone you trust" in text
     assert "recovery code" in text and "cannot be recovered" in text
 
 
-def test_notice_says_a_hosted_copy_sends_answers_to_groq_and_openai():
+def test_notice_says_a_hosted_copy_sends_answers_to_openrouter_and_openai():
     # 2026-12-02.1: answers moved from Ollama on the operator's Mac to an API provider with a fallback.
     sections = {item["title"]: item["body"] for item in privacy.NOTICE}
     questions = sections["Where your questions go"]
     assert "not a computer of whoever runs it" in questions
-    assert "Groq by default, and OpenAI when Groq fails" in questions
+    assert "OpenRouter by default, and OpenAI when OpenRouter fails" in questions
+    assert "do not keep or train on it" in questions  # agent.request_extras asks for data_collection deny
     assert "operator's own machine" not in json.dumps(privacy.NOTICE)
     assert privacy.POLICY_VERSION == "2026-12-02.1"
 

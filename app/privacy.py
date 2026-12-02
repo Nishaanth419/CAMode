@@ -37,8 +37,8 @@ from .db import connect_db
 # 2026-11-13.2: the optional income-tax slab profile field (mutual fund tax estimates).
 # 2026-11-17.1: holding logos (tickers sent to logo.dev, fund ids to INDmoney, shared logo files).
 # 2026-11-17.2: Zerodha and FYERS sign in with OAuth, so their tokens are kept like Upstox's, not a session id.
-# 2026-12-02.1: a hosted copy answers with an AI company's API (Groq, with OpenAI as the backup), not a model on the
-# operator's own machine.
+# 2026-12-02.1: a hosted copy answers with an AI company's API (OpenRouter, with OpenAI as the backup), not a model on
+# the operator's own machine.
 POLICY_VERSION: Final = "2026-12-02.1"
 
 StorageMode = Literal["device", "private"]
@@ -115,9 +115,10 @@ NOTICE: Final = (
             "To answer you, your message, recent chat history, and the profile details, goals and decisions that bear on "
             "your question (with figures calculated from them) go to the AI provider this copy of CA Mode uses, or the "
             "one you select, along with any INDmoney or snapshot data Portfolio Analyzer reads for that answer. A hosted "
-            "copy answers with an AI company's API, not a computer of whoever runs it: Groq by default, and OpenAI when "
-            "Groq fails, so the same data then goes to OpenAI for that answer. With OpenAI or Groq it is sent to that "
-            "company and handled under its own data policy. Each message is first labelled (finance or not, needs your "
+            "copy answers with an AI company's API, not a computer of whoever runs it: OpenRouter by default, and OpenAI "
+            "when OpenRouter fails, so the same data then goes to OpenAI for that answer. OpenRouter passes it on to one "
+            "of the companies that host the model, and only to hosts that say they do not keep or train on it. With "
+            "OpenRouter, OpenAI or Groq it is sent to that company and handled under its own data policy. Each message is first labelled (finance or not, needs your "
             "account data or not) by the same provider. Only where whoever runs CA Mode sets it up with Ollama does the "
             "model run on a computer they control (this computer, for a copy on your own computer), and then nothing is "
             "sent to an AI company. Portfolio Analyzer reads from INDmoney with read-only access and cannot trade or "
