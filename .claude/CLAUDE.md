@@ -12,7 +12,7 @@ Module descriptions are in each module's docstring (`app/*.py`); cross-module de
 
 ### Development Setup
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv   # or: uv venv --python 3.12 (CI and the image use 3.12; see .python-version)
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 cp .env.example .env   # add OPENAI_API_KEY or GROQ_API_KEY
@@ -38,13 +38,16 @@ python -m pytest tests/test_users.py -q
 python -m pytest tests/test_agent.py::test_finance_agent_blocks_net_worth_code_requests_before_provider_call -q
 
 python -m compileall -q app tests
+ruff check .                     # lint; baseline of older findings in pyproject.toml
+mypy                             # type check; strict module list in pyproject.toml
+pip-audit -r requirements.txt    # dependency vulnerabilities
 for file in frontend/js/*.js; do node --check "$file"; done
 node --test tests/js/*.test.js
 python -m scripts.eval_tasks   # task contracts on scripted replies, offline
 python -m scripts.eval_workflows   # the general agent on scripted replies and fake INDmoney, offline
 
-# GitHub Actions runs all of these
-python -m compileall -q app tests && python -m pytest -q
+# GitHub Actions runs all of these (plus coverage >= 94%, gitleaks, hadolint, a Trivy image scan and CodeQL)
+python -m compileall -q app tests && python -m pytest -q --cov=app --cov-fail-under=94
 ```
 
 ## Traps and invariants (not visible from the code)

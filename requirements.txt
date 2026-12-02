@@ -1,6 +1,6 @@
-fastapi==0.120.4
-# Pinned past CVE-2025-62727 (FileResponse Range-header DoS); fastapi 0.120 allows up to 0.49.x.
-starlette==0.49.3
+fastapi==0.165.0
+# Pinned past CVE-2026-48710, -48817, -48818, -54282 and -54283 (pip-audit); fastapi 0.165 needs >=1.6.
+starlette==1.10.0
 uvicorn[standard]==0.37.0
 httpx==0.28.1
 pydantic==2.12.0
