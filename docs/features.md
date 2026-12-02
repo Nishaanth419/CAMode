@@ -85,7 +85,7 @@ The answer shows an evidence card with the findings, the change by asset type, t
 
 Under each answer, *How this answer was made* is a timeline of the request: how it was classified, each model call, and each tool with its arguments and a preview of its output, with durations and statuses. A step that never reported back shows as *Did not finish*, never as completed. Long traces keep the first 3 and last 8 steps with "n steps not shown" between. Tokens, secrets, PINs and PAN numbers are masked before the trace is saved or shown.
 
-Answers are not streamed: the trace arrives with the finished answer. Activity reloads from the server on every visit, when the tab regains focus or the network returns, and every few seconds while a run is in progress; an older response never overwrites a newer status.
+The answer streams word by word while the agent shows its progress; the full trace and any charts arrive with the checked answer. Activity reloads from the server on every visit, when the tab regains focus or the network returns, and every few seconds while a run is in progress; an older response never overwrites a newer status.
 
 ## Goals and saved context
 

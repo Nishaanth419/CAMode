@@ -81,7 +81,7 @@ sequenceDiagram
 3. **Tools.** For Portfolio Analyzer, `snapshots.portfolio_context()` builds the local tools: snapshot, net-worth history, CAS (when a statement was uploaded), the investigation tool, and goal and fund tools (when the profile has a goal).
 4. **Daily cap.** On the Free plan, `limits.reserve_question()` holds one of today's questions. It is released again if no answer comes back.
 5. **The answer.** `agent.run_agent()` routes the message and answers (below). If INDmoney reports an expired sign-in, `main.chat` refreshes the token and asks once more.
-6. **Saving.** The run's events are saved (`agent_runs.save_run()`), the turn is added to the chat (last 20 messages kept), and the answer is returned as plain text with the trace in `X-Agent-Trace`, the run id in `X-Agent-Run` and, when counted, `X-Questions-Remaining`. Answers are not streamed.
+6. **Saving.** The run's events are saved (`agent_runs.save_run()`), the turn is added to the chat (last 20 messages kept), and the answer is returned as plain text with the trace in `X-Agent-Trace`, the run id in `X-Agent-Run` and, when counted, `X-Questions-Remaining`. When the browser sends `Accept: text/event-stream`, the answer runs as a background task and streams progress and `delta` events (the draft, word by word), then the checked answer as the final event; see [API](api.md).
 
 ## Request routing
 
