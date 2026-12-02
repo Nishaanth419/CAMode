@@ -10,10 +10,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request cancels the run it supersedes. Pushes to main always finish.
+# A newer push to the same pull request cancels the run it supersedes. Every other event gets a group of
+# its own (the run id), so pushes to main are never cancelled or queued behind each other.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -140,7 +141,7 @@ jobs:
           rm gitleaks.tar.gz
 
       # Pull requests scan only their own commits; pushes to main scan the whole history; other branch
-      # pushes scan what the push added (their pull request scans it again).
+      # pushes scan what the push added, or the whole history when that cannot be told.
       - name: Scan for secrets
         env:
           EVENT: ${{ github.event_name }}
@@ -150,7 +151,8 @@ jobs:
         run: |
           if [ "$EVENT" = "pull_request" ]; then
             range="$BASE..$HEAD"
-          elif [ "$GITHUB_REF" = "refs/heads/main" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+          elif [ "$GITHUB_REF" = "refs/heads/main" ] || ! git cat-file -e "${BEFORE:-none}^{commit}" 2>/dev/null; then
+            # main, a new branch (BEFORE is all zeros) or a force push (BEFORE is no longer fetched).
             range=""
           else
             range="$BEFORE..$GITHUB_SHA"

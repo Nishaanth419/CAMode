@@ -50,7 +50,7 @@ GitHub Actions (`.github/workflows/ci.yml`, workflow name `CI`) runs these jobs 
 | `hadolint` | a `Dockerfile` finding |
 | `image-scan` | a HIGH or CRITICAL Trivy finding in the built image that has a fix and is not in `.trivyignore` |
 
-`.github/workflows/codeql.yml` runs CodeQL on Python, JavaScript and the workflows (pull requests, pushes to `main`, and weekly). Dependabot (`.github/dependabot.yml`) opens weekly pull requests for pip, the actions and the base image, with minor and patch updates grouped. Every action is pinned to a commit SHA with its version in a comment.
+`.github/workflows/codeql.yml` runs CodeQL on Python, JavaScript and the workflows (pull requests, pushes to `main`, and weekly). Its `Analyze` jobs fail only when the analysis itself breaks; findings appear as alerts in the Security tab and on the pull request, so read them there. Keep GitHub's CodeQL "default setup" off: it rejects uploads from this workflow. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for pip, the actions and the base image, with minor and patch updates grouped. Every action is pinned to a commit SHA with its version in a comment.
 
 "Publish image" runs only after `CI` succeeds on `main`, so a new vulnerability in a dependency or the base image blocks deploys until it is fixed or accepted. Fix it by bumping the pin (or the base image digest). If no fix exists yet, accept it with a reason and an expiry: `--ignore-vuln <id>` on the pip-audit step, or a line in `.trivyignore`.
 
