@@ -16,22 +16,31 @@ It runs its AI model on your computer through [Ollama](https://ollama.com), so y
 - A daily INDmoney portfolio snapshot at 09:00 IST, with net worth and a 30-day trend in the portfolio card.
 - A general agent for account and market questions (option strategies, hedges, health checks, watchlist scans): the model plans every step, and code checks every call and every figure.
 - Portfolio change investigations, run as a fixed workflow in code with consistency checks and an evidence card.
+- Answers stream word by word over server-sent events, with live progress steps while the agent works; a closed tab still finishes and saves the answer.
 - Chats you can return to, each tied to Finance Agent or Portfolio Analyzer, and an Activity page with every answer's recorded steps.
 - Read-only INDmoney access: net worth, allocation, holdings, SIPs, watchlists, stock and fund details, OHLC candles, option chains, and option Greeks. CA Mode cannot trade or move money.
 - Charts (bar, donut, line, candlestick) when the data supports them. Candlestick charts are drawn from INDmoney's OHLC data by the app; candles the model typed out are replaced.
 - Connect any broker, read-only: INDmoney, Zerodha, FYERS, Kotak Neo, Upstox, Dhan and Groww, each with its logo, a tool panel showing which tools CA Mode may call, a Holdings page with a tab per broker and a combined total that counts nothing twice, a reminder when a login ends, and a combined net-worth trend. The Free plan connects up to 2.
 - Logos beside holdings: fund-house images from INDmoney and, with an optional logo.dev key, stock logos, cached on the server and shared by every profile.
 - Holdings at other brokers from a CAS statement, parsed offline.
+- Mutual-fund returns from a detailed CAS: XIRR per fund and for the portfolio, a comparison with an index benchmark, and capital-gains tax for the financial year with harvesting and long-term dates (Returns page and a Portfolio Analyzer tool).
 - Light and dark themes, and an installable web app (PWA).
 
 ## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.png">
-  <img alt="CA Mode architecture: browser, FastAPI chat route, agent routing, LangGraph general agent, local model, tool runner, INDmoney MCP, snapshot scheduler and sealed SQLite" src="docs/images/architecture-light.png">
+  <img alt="CA Mode system architecture: browser PWA, FastAPI chat route, agent router, LangGraph general agent, language model, read-only INDmoney and broker MCP, answer checks, snapshot scheduler, profile sealing and SQLite" src="docs/images/architecture-light.png">
 </picture>
 
-**Interactive version:** [docs/architecture.html](docs/architecture.html) (download and open it in a browser for zoom, search, dark/light themes and source links to each component).
+**Interactive version:** [docs/architecture.html](docs/architecture.html) (download and open it in a browser for zoom, search, dark/light themes and source links to each component at the commit it was drawn from).
+
+- **Browser PWA** (`frontend/`) sends `POST /api/chat` asking for server-sent events and shows the draft as it arrives.
+- **FastAPI app** (`app/main.py`) checks the profile session, PIN unlock, privacy consent, rate limits and daily cap, gathers saved context and tools, and runs the answer as a background task.
+- **Agent router** (`app/agent.py`, `app/router.py`) labels the message with one model call; off-topic and code requests are refused without an answer model call, general finance goes to the previous answer loop, and account questions go to the **general agent** (`app/agent_graph.py`), a LangGraph think → act → check loop.
+- **Read-only MCP** (`app/mcp_client.py`, `app/brokers.py`) reaches INDmoney and the connected brokers through an explicit read-tool allowlist.
+- **Answer checks** (`_guarded_answer`) replace code output, rebuild charts from tool data and trace every figure before the answer is returned.
+- **Profile sealing** (`app/sealing.py`) seals chats, runs and snapshots with the profile's public key before they reach **SQLite**; the **snapshot scheduler** (`app/snapshots.py`) captures holdings at 09:00 IST and seals them without needing the PIN.
 
 A chat question goes through these stages:
 
@@ -44,7 +53,7 @@ flowchart LR
     Route -->|"off-topic / code"| Refuse["Refused, no model call"]
     Graph --> Guard["Answer checks:<br/>no code, charts from data,<br/>every figure traced"]
     Loop --> Guard
-    Guard --> Save["Saved run + chat<br/>answer with its trace"]
+    Guard --> Save["Saved run + chat<br/>answer streamed with its trace"]
 ```
 
 The step-by-step flow, with every check and limit, is in [How it works](docs/how-it-works.md).
