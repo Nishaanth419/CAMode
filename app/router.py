@@ -115,6 +115,7 @@ async def classify(
         # The local model samples at temperature 1 (gpt-oss default), which now and then labelled a price-chart
         # request general_finance. Not set for cloud providers: some reasoning models reject a temperature.
         payload["temperature"] = 0
+    payload.update(config.get("extra_body") or {})  # OpenRouter's host choice (agent.request_extras)
     if provider == "groq":
         # Groq's gpt-oss reasons before calling the tool; 100 tokens cut it off (HTTP 400, no tool call).
         payload["max_tokens"] = 512

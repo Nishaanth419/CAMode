@@ -48,7 +48,8 @@ def isolated_database(tmp_path, monkeypatch):
     unlock._unlocked.clear()
     # The model queue, its settings and the in-flight chat guard are process memory too.
     for name in ("MODEL_CONCURRENCY", "OLLAMA_NUM_PARALLEL", "MODEL_QUEUE_SECONDS", "CHAT_DEADLINE_SECONDS",
-                 "MODEL_CONCURRENCY_GROQ", "MODEL_CONCURRENCY_OPENAI", "AI_FALLBACK_PROVIDER"):
+                 "MODEL_CONCURRENCY_GROQ", "MODEL_CONCURRENCY_OPENAI", "MODEL_CONCURRENCY_OPENROUTER",
+                 "AI_FALLBACK_PROVIDER", "OPENROUTER_DATA_COLLECTION", "OPENROUTER_PROVIDER_ORDER"):
         monkeypatch.delenv(name, raising=False)
     # A retried model call (model_gate) asks again at once; tests/test_model_gate.py covers the wait itself.
     monkeypatch.setattr(model_gate, "BACKOFF_SECONDS", 0)

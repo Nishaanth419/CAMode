@@ -10,8 +10,8 @@ import pytest
 from app import agent, model_gate
 
 
-def test_only_ollama_openai_and_groq_are_supported():
-    assert list(agent.PROVIDERS) == ["ollama", "openai", "groq"]
+def test_only_ollama_openai_groq_and_openrouter_are_supported():
+    assert list(agent.PROVIDERS) == ["ollama", "openai", "groq", "openrouter"]
     with pytest.raises(RuntimeError, match="Unknown AI provider"):
         agent.provider_config("kimi")
 
@@ -52,9 +52,10 @@ def test_configured_providers_lists_every_choice_with_its_setup_hint(monkeypatch
     monkeypatch.delenv("OLLAMA_MODEL", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     providers = agent.configured_providers()
-    assert [item["id"] for item in providers] == ["ollama", "openai", "groq"]
-    assert [item["configured"] for item in providers] == [False, True, False]
+    assert [item["id"] for item in providers] == ["ollama", "openai", "groq", "openrouter"]
+    assert [item["configured"] for item in providers] == [False, True, False, False]
     assert providers[0]["setup"] == "set OLLAMA_MODEL in .env"
     assert providers[2]["setup"] == "add API key in .env"
 
@@ -1738,3 +1739,72 @@ async def test_the_router_survives_an_outage_and_the_fallback_classifies(monkeyp
 ])
 def test_which_errors_fail_over(error, worthy):
     assert agent.failover_worthy(error) is worthy
+
+
+# ── OpenRouter ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def openrouter(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test")
+    monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
+    monkeypatch.delenv("OPENROUTER_BASE_URL", raising=False)
+
+
+def test_openrouter_config_defaults_to_gpt_oss_and_private_hosts(openrouter, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
+    config = agent.provider_config("openrouter")
+
+    assert config["base_url"] == "https://openrouter.ai/api/v1"
+    assert config["model"] == "openai/gpt-oss-120b" and config["label"] == "OpenRouter"
+    assert config["extra_body"] == {"provider": {"require_parameters": True, "data_collection": "deny"}}
+    assert agent.provider_config("openai")["extra_body"] == {}
+
+
+def test_openrouter_routing_settings(openrouter, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_DATA_COLLECTION", "allow")
+    monkeypatch.setenv("OPENROUTER_PROVIDER_ORDER", "groq, cerebras,,")
+
+    assert agent.request_extras("openrouter") == {
+        "provider": {"require_parameters": True, "data_collection": "allow", "order": ["groq", "cerebras"]},
+    }
+    assert agent.request_extras("groq") == {}
+
+
+@pytest.mark.asyncio
+async def test_every_openrouter_request_carries_its_host_choice(openrouter, monkeypatch):
+    monkeypatch.setenv("REQUEST_ROUTER", "model")
+    classified = _completion(tool_calls=[{"id": "r", "function": {"name": "classify_request",
+                                                                  "arguments": '{"category": "general_finance"}'}}])
+    captured = []
+    client = FakeAsyncClient([classified, _completion("A budget plans spending.")], captured)
+    monkeypatch.setattr(agent.httpx, "AsyncClient", lambda **kwargs: client)
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "openrouter")
+
+    assert answer == "A budget plans spending."
+    assert [item["url"] for item in captured] == ["https://openrouter.ai/api/v1/chat/completions"] * 2
+    for item in captured:  # the classifier and the answer
+        assert item["payload"]["provider"] == {"require_parameters": True, "data_collection": "deny"}
+        assert item["payload"]["model"] == "openai/gpt-oss-120b" and "max_tokens" not in item["payload"]
+
+
+@pytest.mark.asyncio
+async def test_openrouter_out_of_credits_fails_over(openrouter, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_BASE_URL", "https://openrouter.example/api/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.example/v1")
+    monkeypatch.setenv("AI_FALLBACK_PROVIDER", "openai")
+    clients = _use(monkeypatch, ProviderClients(openrouter=[_http(402)], openai=[_completion("A budget plans spending.")]))
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "openrouter")
+
+    assert answer.provider == "openai" and clients.calls == ["openrouter", "openai"]
+
+
+def test_an_error_inside_the_stream_keeps_the_hosts_status():
+    request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    assert agent._stream_error_response({"code": 502, "message": "upstream failed"}, request).status_code == 502
+    assert agent._stream_error_response({"code": "context_length_exceeded", "message": "too long"}, request).status_code == 400
+    assert agent._stream_error_response("boom", request).status_code == 500
+    assert agent.failover_worthy({"code": "provider_error", "http_status": 502})
+    assert agent.failover_worthy({"code": "provider_error", "http_status": 402})

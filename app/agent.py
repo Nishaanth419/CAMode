@@ -224,7 +224,34 @@ PROVIDERS = {
         "default_model": "openai/gpt-oss-120b",
         "router_model_env": "GROQ_ROUTER_MODEL",
     },
+    # One key for models from many companies; OpenRouter passes each request to a host that serves the model.
+    "openrouter": {
+        "label": "OpenRouter",
+        "key_env": "OPENROUTER_API_KEY",
+        "base_url_env": "OPENROUTER_BASE_URL",
+        "default_base_url": "https://openrouter.ai/api/v1",
+        "model_env": "OPENROUTER_MODEL",
+        "default_model": "openai/gpt-oss-120b",
+        "router_model_env": "OPENROUTER_ROUTER_MODEL",
+    },
 }
+
+
+def _openrouter_routing() -> dict[str, Any]:
+    """OpenRouter's host choice for every request: only hosts that serve every parameter sent (the tools and a
+    forced tool choice) and, unless ``OPENROUTER_DATA_COLLECTION=allow``, none that may keep or train on prompts.
+    ``OPENROUTER_PROVIDER_ORDER`` (comma-separated host names, e.g. ``groq,cerebras``) is tried first."""
+    routing: dict[str, Any] = {"require_parameters": True}
+    routing["data_collection"] = "allow" if os.getenv("OPENROUTER_DATA_COLLECTION", "").strip().lower() == "allow" else "deny"
+    order = [name.strip() for name in os.getenv("OPENROUTER_PROVIDER_ORDER", "").split(",") if name.strip()]
+    if order:
+        routing["order"] = order
+    return {"provider": routing}
+
+
+def request_extras(provider: str) -> dict[str, Any]:
+    """Fields a provider needs in every chat-completions request beyond the OpenAI shape."""
+    return _openrouter_routing() if provider == "openrouter" else {}
 
 def _positive_env_int(name: str, default: int) -> int:
     try:
@@ -336,6 +363,8 @@ def provider_config(provider: str) -> dict[str, Any]:
         "timeout": LOCAL_TIMEOUT_SECONDS if local else CLOUD_TIMEOUT_SECONDS,
         # Classifying is one short forced tool call; a local model that takes longer is stuck, not thinking.
         "router_timeout": router.local_router_timeout() if local else router.ROUTER_TIMEOUT_SECONDS,
+        # Sent with every request (request_extras): OpenRouter's host choice.
+        "extra_body": request_extras(provider),
     }
 
 
@@ -366,7 +395,8 @@ def default_provider() -> str:
 FAILOVER_CODES: Final = frozenset({
     "provider_unreachable", "provider_timeout", "provider_bad_response", "provider_not_configured", "request_too_large",
 })
-FAILOVER_HTTP_STATUSES: Final = frozenset({401, 403, 404, 408, 409, 429})
+# 402: out of credits (OpenRouter).
+FAILOVER_HTTP_STATUSES: Final = frozenset({401, 402, 403, 404, 408, 409, 429})
 # Failing over with less of the chat budget left than this would only end in chat_deadline.
 MIN_FAILOVER_SECONDS: Final = 20
 
@@ -923,7 +953,7 @@ async def _plan_model_call(
         yield "error", {"message": str(exc), "code": "request_too_large"}
         run.stopped = True
         return
-    payload: dict[str, Any] = {"model": config["model"], "messages": fitted}
+    payload: dict[str, Any] = {"model": config["model"], "messages": fitted, **config.get("extra_body", {})}
     if provider == "groq":
         payload["max_tokens"] = GROQ_COMPLETION_TOKEN_LIMIT
     if tools:
@@ -1185,9 +1215,14 @@ def _send_draft(sink: DraftSink, kind: str, text: str = "") -> None:
 
 
 def _stream_error_response(error: Any, request: httpx.Request | None) -> httpx.Response:
-    """The response a non-streamed call would have returned for an error the provider sent inside the stream."""
+    """The response a non-streamed call would have returned for an error the provider sent inside the stream.
+
+    A numeric error ``code`` (OpenRouter names the upstream host's HTTP status) becomes the status, so a host that
+    failed mid-answer counts as a provider failure (``failover_worthy``) rather than a bad request."""
     if isinstance(error, dict):
-        return httpx.Response(400, json={"error": error}, request=request)
+        code = error.get("code")
+        status = code if isinstance(code, int) and 400 <= code <= 599 else 400
+        return httpx.Response(status, json={"error": error}, request=request)
     return httpx.Response(500, json={"error": str(error)}, request=request)
 
 
@@ -1281,7 +1316,7 @@ async def _provider_call(
     except RuntimeError as exc:
         yield "_completion", {"ok": False, "error": str(exc), "code": "request_too_large"}
         return
-    payload: dict[str, Any] = {"model": config["model"], "messages": fitted}
+    payload: dict[str, Any] = {"model": config["model"], "messages": fitted, **config.get("extra_body", {})}
     if provider == "groq":
         payload["max_tokens"] = GROQ_COMPLETION_TOKEN_LIMIT
     if tools:
@@ -1572,7 +1607,7 @@ async def stream_agent(
                     yield "done", {}
                     return
 
-                payload: dict[str, Any] = {"model": config["model"], "messages": request_messages}
+                payload: dict[str, Any] = {"model": config["model"], "messages": request_messages, **config.get("extra_body", {})}
                 if provider == "groq":
                     payload["max_tokens"] = GROQ_COMPLETION_TOKEN_LIMIT
                 if model_tools:

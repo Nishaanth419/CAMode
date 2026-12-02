@@ -118,7 +118,7 @@ class ChatRequest(BaseModel):
     chatId: str
     agentType: Literal["finance", "portfolio"] = "finance"
     # Omitted: the server default (AI_PROVIDER), so a bare request never picks a cloud provider by itself.
-    aiProvider: Literal["ollama", "openai", "groq"] | None = None
+    aiProvider: Literal["ollama", "openai", "groq", "openrouter"] | None = None
 
 
 class CreateChatRequest(BaseModel):

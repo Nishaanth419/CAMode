@@ -197,7 +197,7 @@ def test_overview_lists_profiles_without_their_sealed_history(operator):
     assert overview["model"] == {
         "concurrency": 1, "waiting": 0, "lastSuccessAt": {},
         "providers": {"groq": {"concurrency": 4, "waiting": 0}, "ollama": {"concurrency": 1, "waiting": 0},
-                      "openai": {"concurrency": 4, "waiting": 0}},
+                      "openai": {"concurrency": 4, "waiting": 0}, "openrouter": {"concurrency": 4, "waiting": 0}},
     }
     assert overview["backups"]["latest"] is None and overview["backups"]["manualKeep"] == 5
     text = operator.get("/api/admin/overview").text

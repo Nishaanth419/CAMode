@@ -6,7 +6,8 @@ fifty people asking together would all wait on the model, or all fail. Instead:
 
 - **A process-wide queue per provider.** At most ``concurrency(provider)`` calls to one provider are in flight:
   Ollama ``MODEL_CONCURRENCY`` (else ``OLLAMA_NUM_PARALLEL``, else 1), an API provider
-  ``MODEL_CONCURRENCY_<PROVIDER>`` (``MODEL_CONCURRENCY_GROQ``, ``MODEL_CONCURRENCY_OPENAI``; default 4).
+  ``MODEL_CONCURRENCY_<PROVIDER>`` (``MODEL_CONCURRENCY_OPENROUTER``, ``MODEL_CONCURRENCY_GROQ``,
+  ``MODEL_CONCURRENCY_OPENAI``; default 4).
   A chat waits at most ``MODEL_QUEUE_SECONDS`` (20) for its first slot of a provider; when none frees up it
   fails fast with ``ModelBusy`` (HTTP 503 with ``Retry-After``) instead of hanging. Once a chat has had a
   slot, later calls of the same answer to that provider wait as long as its budget allows, so an answer is
@@ -313,7 +314,7 @@ def status() -> dict[str, Any]:
     ``concurrency`` and ``waiting`` are those of the default provider (``AI_PROVIDER``); ``providers`` has each
     provider's own."""
     default = os.getenv("AI_PROVIDER", "ollama").strip().lower() or "ollama"
-    names = sorted({default, "ollama", "groq", "openai", *_waiting})
+    names = sorted({default, "ollama", "groq", "openai", "openrouter", *_waiting})
     return {
         "concurrency": concurrency(default),
         "waiting": _waiting.get(default, 0),
