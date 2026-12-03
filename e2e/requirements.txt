@@ -1,0 +1,2 @@
+# The end-to-end browser test (e2e/chat_flow.py) only; CI installs it in the e2e job.
+playwright==1.65.2

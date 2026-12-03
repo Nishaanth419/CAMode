@@ -4,7 +4,8 @@
 version: 2
 updates:
   - package-ecosystem: pip
-    directory: /
+    # The app's requirements, and Playwright for the end-to-end test.
+    directories: [/, /e2e]
     schedule:
       interval: weekly
       day: monday
