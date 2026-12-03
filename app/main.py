@@ -9,6 +9,7 @@ import hmac
 import json
 import logging
 import os
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import accounts, admin, agent_runs, chat_stream, backup, error_reports, benchmarks, broker_history, broker_oauth, brokers, cas, chats, credits, db, fund_data, goal_planning, goal_portfolio, goal_suitability, investigations, limits, logos, logs, memory, mf_ledger, mf_returns, mf_tax, model_gate, page_views, plans, privacy, public_pages, sealing, snapshots, unlock, users, vault
+from . import accounts, admin, agent_runs, answer_metrics, chat_stream, backup, error_reports, benchmarks, broker_history, broker_oauth, brokers, cas, chats, credits, db, fund_data, goal_planning, goal_portfolio, goal_suitability, investigations, limits, logos, logs, memory, mf_ledger, mf_returns, mf_tax, model_gate, page_views, plans, privacy, public_pages, sealing, snapshots, unlock, users, vault
 from .agent import AgentRunError, PortfolioContext, SavedContext, configured_providers, default_provider, run_agent
 from .context import observed_sources, request_text, retrieve_context, task_parts, wants_goal_calculator
 from .chats import MAX_CHATS_PER_USER, MAX_HISTORY_MESSAGES
@@ -2201,6 +2202,11 @@ async def _run_chat(
     body, user, message, provider = prepared.body, prepared.user, prepared.message, prepared.provider
     data, history, saved_context, context = prepared.data, prepared.history, prepared.saved_context, prepared.context
     reservation, monthly_credits = prepared.reservation, prepared.monthly_credits
+    started = time.monotonic()
+
+    def measure(outcome: Any, status: answer_metrics.Status, code: str | None = None) -> None:
+        _record_answer_metric(prepared, outcome, status, code, started=started)
+
     progress = {**({"on_event": on_event} if on_event is not None else {}),
                 **({"on_draft": on_draft} if on_draft is not None else {})}
     # The slot goes back unless an answer is returned (failures, reconnect prompts, cancelled requests).
@@ -2216,8 +2222,10 @@ async def _run_chat(
                 try:
                     refreshed_token = await users.user_access_token(user["id"], force_refresh=True)
                 except users.IndmoneyUnavailable:
+                    measure(exc, "failed", "indmoney_unavailable")
                     return indmoney_unavailable()
                 if not refreshed_token:
+                    measure(exc, "failed", "indmoney_auth")
                     return auth_error("Your INDmoney session has expired. Reconnect your account and try again.")
                 try:
                     answer = await _run_agent_within_budget(
@@ -2226,17 +2234,22 @@ async def _run_chat(
                     )
                 except Exception as retry_exc:
                     if is_indmoney_auth_error(retry_exc):
+                        measure(retry_exc, "failed", "indmoney_auth")
                         return auth_error("INDmoney rejected the renewed session. Reconnect your account and try again.")
                     exc = retry_exc
                 else:
                     exc = None
 
             if exc is not None:
-                logger.error("Chat agent request failed: %s", exc)
+                code = getattr(exc, "code", None)
+                # Fields only, never the message (it can quote the provider's reply); deploy/log-alerts.py counts codes.
+                logger.warning("chat_answer_failed", extra={
+                    "code": code or "unknown", "error": type(exc).__name__, "agent_type": body.agentType,
+                    "provider": getattr(exc, "provider", None) or provider})
+                measure(exc, "failed", code or "unknown")
                 details = str(exc)
                 trace = getattr(exc, "trace", [])[:12]
                 run_id = _save_agent_run(user, data, body, provider, exc, error=details)
-                code = getattr(exc, "code", None)
                 headers = {"X-Agent-Trace": trace_header(trace), **_run_header(run_id)}
                 if code == "model_busy":
                     # Every model slot stayed taken: not a failure of this question, so say when to ask again.
@@ -2257,6 +2270,10 @@ async def _run_chat(
                     headers=headers,
                 )
         answer_text = str(answer)
+        if answer_text.strip():
+            measure(answer, answer_metrics.outcome_status(getattr(answer, "events", None)))
+        else:
+            measure(answer, "failed", "empty_answer")
         trace = getattr(answer, "trace", [])[:12]
         run_id = _save_agent_run(user, data, body, provider, answer)
         if answer_text.strip():
@@ -2285,6 +2302,21 @@ def _save_agent_run(
     return agent_runs.save_run(
         user, chat_id=chat["id"], agent_type=body.agentType, provider=provider, question=body.message,
         events=events, verdict=getattr(outcome, "verdict", None), error=error,
+    )
+
+
+def _record_answer_metric(
+    prepared: PreparedChat, outcome: Any, status: answer_metrics.Status, code: str | None, *, started: float,
+) -> None:
+    """One anonymous ``answer_metrics`` row for the admin page; never for private mode (``answer_metrics.py``)."""
+    if not snapshots.snapshots_allowed(prepared.user):
+        return
+    # The provider that answered (or last failed): the fallback when the answer failed over.
+    answered_by = getattr(outcome, "provider", None) or prepared.provider
+    answer_metrics.record(
+        today=limits.local_now().date(), agent_type=prepared.body.agentType, status=status, code=code,
+        provider=answered_by, failed_over=answered_by != prepared.provider,
+        duration_ms=round((time.monotonic() - started) * 1000), events=getattr(outcome, "events", None),
     )
 
 
