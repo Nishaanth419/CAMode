@@ -287,7 +287,7 @@ python -m scripts.smoke https://<staging host>
 3. waits for a reviewer, then retags that digest (never the tag again: `:main` may have moved while the reviewer looked) as `:prod` and checks `:prod` now has that digest;
 4. smoke-tests production. Production deploys the new `:prod` at its next check inside its window, so this checks the version production runs now and notes which it is; tick *Wait for production to run it* to wait up to 20 minutes for the new one instead (outside the window that needs `CA_MODE_DEPLOY_NOW=1` on the server, below).
 
-A digest whose record has expired cannot be promoted: re-run its "Publish image" run, or merge again. With `STAGING_URL` unset the staging smoke test is skipped, so nothing can be promoted.
+A digest whose record has expired cannot be promoted. While its commit is still the head of `main`, re-run its "Publish image" run (Actions → Publish image → Run workflow, from `main`) to record it again; an older commit is never deployed to staging again (`:main` only moves forward), so to go back to older code, revert it on `main` and let the revert pass staging. With `STAGING_URL` unset the staging smoke test is skipped, so nothing can be promoted.
 
 **Deploy window.** On production, `update.sh` pulls a new `:prod` at any time but restarts on it only inside `CA_MODE_DEPLOY_WINDOW` (`deploy/.env`, for example `02:00-05:00`; start included, end not; it may cross midnight) in `CA_MODE_DEPLOY_TZ` (default `Asia/Kolkata`). Outside it the timer logs `… is waiting for the deploy window` and exits successfully. It never holds back a first start (no app running) or going back from an image that failed. A window it cannot read fails every run, so the failure alert fires. Unset (staging) means any time.
 

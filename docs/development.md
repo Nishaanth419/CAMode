@@ -60,7 +60,7 @@ Lint and type findings from before these checks were added are baselined, not fi
 
 `main` deploys to real users within minutes, so it should only move through a pull request whose checks passed. The repository owner sets this once; it is not stored in the repository.
 
-- **Required status checks**, with the branch up to date with `main` before merging: `test`, `ruff`, `mypy`, `pip-audit`, `gitleaks`, `hadolint`, `image-scan`, `Analyze (python)`, `Analyze (javascript-typescript)`, `Analyze (actions)`.
+- **Required status checks**, with the branch up to date with `main` before merging: `test`, `ruff`, `mypy`, `pip-audit`, `gitleaks`, `hadolint`, `image-scan`, `e2e`, `Analyze (python)`, `Analyze (javascript-typescript)`, `Analyze (actions)`.
 - **No direct pushes to `main`**: a pull request is required (with zero required approvals, so a single maintainer can still merge), and the rules apply to admins too. Force pushes and deleting `main` are blocked.
 - **Linear history**: merge commits are not allowed on `main`, so merge pull requests with **Squash and merge** (or **Rebase and merge**). Turn the merge-commit button off so it is not offered.
 
@@ -71,7 +71,7 @@ gh api --method PUT repos/Nishaanth419/CAMode/branches/main/protection --input -
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["test", "ruff", "mypy", "pip-audit", "gitleaks", "hadolint", "image-scan",
+    "contexts": ["test", "ruff", "mypy", "pip-audit", "gitleaks", "hadolint", "image-scan", "e2e",
                  "Analyze (python)", "Analyze (javascript-typescript)", "Analyze (actions)"]
   },
   "enforce_admins": true,
