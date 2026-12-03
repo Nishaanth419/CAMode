@@ -13,7 +13,7 @@ reaches its threshold:
     snapshot_refresh_failed  a scheduled portfolio snapshot failed
 
 An event counts when it is a log line's message (``WARNING:ca_mode.agent:provider_failover ...``) or its ``code=``
-field (``ERROR:ca_mode.main:chat_answer_failed code=provider_error ...``). The alert carries counts only, never log
+field (``WARNING:ca_mode:chat_answer_failed code=provider_error ...``). The alert carries counts only, never log
 text. One event alerts again only after ``CA_MODE_ALERT_REPEAT_MINUTES`` (120), remembered in ``CA_MODE_ALERT_STATE``.
 
     python3 log-alerts.py --dry-run          counts and what it would send; sends and remembers nothing
@@ -139,7 +139,7 @@ def read_logs(directory: Path, window: str) -> list[str]:
 def send(url: str, text: str) -> None:
     if not url.startswith(("https://", "http://")):
         raise ValueError("CA_MODE_ALERT_URL must be an http(s) address")
-    request = urllib.request.Request(url, data=text.encode(), method="POST", headers={"Content-Type": "text/plain"})
+    request = urllib.request.Request(url, data=text.encode(), method="POST", headers={"Content-Type": "text/plain"})  # noqa: S310
     with urllib.request.urlopen(request, timeout=10):  # noqa: S310 - the operator's alert address, scheme checked
         pass
 
