@@ -6,6 +6,9 @@ name: Publish image
 # :main only ever moves to the commit at the head of main: a run for a commit that has since been
 # superseded (CI runs finishing out of order, a re-run of an old run) publishes its :sha- tag and stops,
 # so the server is never moved back to older code.
+# Staging follows :main. Once it runs the new image (its /revision.txt names the commit), "Smoke test staging"
+# checks it and records the digest as an artifact (staging-healthy-sha256-<hex>); promote.yml only moves :prod,
+# which production runs, to a digest with that record (docs/hosting.md: "Staging and promotion").
 on:
   workflow_run:
     workflows: [CI]
@@ -30,6 +33,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      moved: ${{ steps.main.outputs.moved }}
+      digest: ${{ steps.main.outputs.digest }}
     env:
       COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
@@ -78,15 +84,23 @@ jobs:
           push: true
           tags: |
             ${{ steps.image.outputs.name }}:sha-${{ env.COMMIT }}
+          # Served as /revision.txt, so the smoke test can tell when a server runs this image.
+          build-args: |
+            REVISION=${{ env.COMMIT }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.COMMIT }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # An SBOM and full SLSA provenance travel with the image as attestations
+          # (`docker buildx imagetools inspect <image> --format '{{ json .SBOM }}'` reads them).
+          sbom: true
+          provenance: mode=max
 
       # Checked again after the build: main may have moved while it ran. The run for the newer commit
       # is queued behind this one (concurrency group) and moves :main itself.
       - name: Point :main at this commit
+        id: main
         if: steps.head.outputs.latest == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,3 +112,57 @@ jobs:
             exit 0
           fi
           docker buildx imagetools create --tag "$NAME:main" "$NAME:sha-$COMMIT"
+          # Retagging keeps the digest; promote.yml relies on :main, :sha-<commit> and :prod sharing it.
+          digest=$(docker buildx imagetools inspect "$NAME:sha-$COMMIT" --format '{{.Manifest.Digest}}')
+          main=$(docker buildx imagetools inspect "$NAME:main" --format '{{.Manifest.Digest}}')
+          if [ "$digest" != "$main" ]; then
+            echo "::error:::main is $main, not $digest"
+            exit 1
+          fi
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # Skipped until the STAGING_URL repository variable is set; without its record no digest can be promoted.
+  smoke-staging:
+    # promote.yml finds this job by its name: rename both together, or every promotion is refused.
+    name: Smoke test staging
+    needs: image
+    if: needs.image.outputs.moved == 'true' && vars.STAGING_URL != ''
+    runs-on: ubuntu-latest
+    # Staging checks for a new image every 5 minutes, then pulls, backs up and waits up to 2 minutes for health.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+      STAGING_URL: ${{ vars.STAGING_URL }}
+    steps:
+      - name: Check out the commit CI tested
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Wait for staging to run this commit, then smoke test it
+        run: python -m scripts.smoke "$STAGING_URL" --expect-revision "$COMMIT" --wait 1200
+
+      - name: Record the digest staging passed
+        id: record
+        run: |
+          printf 'digest=%s\ncommit=%s\nstaging=%s\n' "$DIGEST" "$COMMIT" "$STAGING_URL" > staging-healthy.txt
+          echo "name=staging-healthy-${DIGEST/:/-}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: staging-healthy.txt
+          if-no-files-found: error
+          # A digest can be promoted while its record lasts. A re-run only records again while its commit is still
+          # the head of main (older runs do not move :main, so staging never runs them); docs/hosting.md.
+          retention-days: 90

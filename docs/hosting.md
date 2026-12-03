@@ -24,6 +24,7 @@ The current hosted copy (`129-225-97-229.sslip.io`, on Oracle Cloud) uses Caddy.
 - [Client addresses behind the proxy](#client-addresses-behind-the-proxy)
 - [Backups and the master key](#backups-and-the-master-key)
 - [Automatic updates](#automatic-updates)
+- [Staging and promotion](#staging-and-promotion)
 - [Logs, restarts and monitoring](#logs-restarts-and-monitoring)
 - [Upgrading an existing server](#upgrading-an-existing-server)
 
@@ -210,7 +211,7 @@ To update by hand without the published image (no `docker-compose.image.yml` in 
 
 ## Automatic updates
 
-Instead of building on the server, the server can run the image GitHub builds from `main`:
+Instead of building on the server, the server can run the image GitHub builds from `main`. With a staging copy, only staging follows `:main`; production follows `:prod`, which moves only when someone promotes a version staging has passed (see [Staging and promotion](#staging-and-promotion)). The steps below are the same on both.
 
 ```mermaid
 flowchart TD
@@ -246,6 +247,61 @@ A change on `main` is live about 5 to 10 minutes after CI passes; other branches
 
 The health check that decides a rollback is `/healthz`: it answers whenever the process serves requests, so a sleeping Mac never rolls a deploy back. `/readyz` (the database and Ollama) is for monitoring, below.
 
+## Staging and promotion
+
+A merge to `main` reaches **staging** by itself; it reaches **production** only when someone promotes the exact image staging has passed, and then only inside production's deploy window. Every restart signs everyone out of their unlocked keys, so this keeps untested images and daytime restarts away from real users.
+
+```mermaid
+flowchart TD
+    Main["Push to main, CI passes<br/>(tests, e2e in a browser, scans)"] --> Publish["Publish image<br/>:sha-&lt;commit&gt; and :main"]
+    Publish --> Staging["Staging server<br/>update.sh pulls :main, any time"]
+    Staging --> Smoke["Smoke test staging<br/>waits for /revision.txt = commit,<br/>then scripts/smoke.py"]
+    Smoke -->|"passed"| Record[("artifact<br/>staging-healthy-sha256-&lt;hex&gt;")]
+    Record --> Promote["Promote to production (manual)<br/>refuses a digest without the record"]
+    Promote --> Review{"production environment:<br/>a reviewer approves"}
+    Review --> Prod[(":prod = the same digest")]
+    Prod --> Server["Production server<br/>update.sh pulls :prod, deploys only inside<br/>CA_MODE_DEPLOY_WINDOW"]
+    Promote --> SmokeProd["Smoke test production"]
+```
+
+**Staging** is a second copy on its own server: the second Always Free E2.1.Micro (never a paid shape), set up exactly like production in [2. On the server](#2-on-the-server), [3b](#3b-without-a-domain-or-cloudflare-caddy) and [Automatic updates](#automatic-updates), with two differences:
+
+- `deploy/.env` comes from `deploy/staging.env.example`: `CA_MODE_IMAGE=ghcr.io/nishaanth419/camode:main` and no `CA_MODE_DEPLOY_WINDOW`, so it deploys every new `:main` within about 10 minutes. `SITE_ADDRESS` is staging's own host name (for example `<staging-ip-with-dashes>.sslip.io`).
+- `deploy/app.env` comes from `deploy/app.staging.env.example`: staging's own `APP_ORIGIN`, sign-in with a **test Google OAuth client** (its own client, consent screen left in *Testing* with only your testers; local mode refuses a public HTTPS address unless Cloudflare Access is in front), and every INDmoney and broker address pointed at a `.invalid` host, so nobody can link a real account there. The model is production's provider with staging's own API key and a low spending cap.
+
+Staging has its own data folder and master key: both are created on its first start. Never copy production's database, backups or `master.key` to staging; test profiles only.
+
+**Smoke tests.** `scripts/smoke.py <url>` checks a running copy without signing in or calling the model: `/healthz`, `/readyz` (its database check; the model check is reported, and only counted with `--require-model`, because a sleeping Mac makes production's `/readyz` 503 while the site works), the public pages and the 404 page, the stylesheet and `app.js` with the cache-busters `index.html` names, and the security headers (HSTS on HTTPS). With `--expect-revision <commit> --wait <seconds>` it first waits until `/revision.txt` (the commit the image was built from) names that commit. Run it by hand any time:
+
+```bash
+python -m scripts.smoke https://<staging host>
+```
+
+- After each publish of `:main`, the "Publish image" workflow's **Smoke test staging** job waits up to 20 minutes for staging to run the new commit, smoke-tests it, and uploads the record `staging-healthy-sha256-<hex>` naming the digest it passed (kept 90 days).
+- CI's **e2e** job runs the same script, plus a browser test, against the freshly built image on every push and pull request (`e2e/`; see `docs/architecture/testing.md`).
+
+**Promotion.** Actions → *Promote to production* → *Run workflow* (from `main`), with `main` or `sha-<full commit>` (to go back to an older version that staging passed). `.github/workflows/promote.yml`:
+
+1. refuses unless the `production` environment has a required reviewer;
+2. resolves the tag to one digest and refuses it unless a "Publish image" run **on `main`** has a successful *Smoke test staging* job whose record names that digest (any branch can upload an artifact by that name, so the run that owns it is what counts), and `:sha-<that commit>` is that digest;
+3. waits for a reviewer, then retags that digest (never the tag again: `:main` may have moved while the reviewer looked) as `:prod` and checks `:prod` now has that digest;
+4. smoke-tests production. Production deploys the new `:prod` at its next check inside its window, so this checks the version production runs now and notes which it is; tick *Wait for production to run it* to wait up to 20 minutes for the new one instead (outside the window that needs `CA_MODE_DEPLOY_NOW=1` on the server, below).
+
+A digest whose record has expired cannot be promoted. While its commit is still the head of `main`, re-run its "Publish image" run (Actions → Publish image → Run workflow, from `main`) to record it again; an older commit is never deployed to staging again (`:main` only moves forward), so to go back to older code, revert it on `main` and let the revert pass staging. With `STAGING_URL` unset the staging smoke test is skipped, so nothing can be promoted.
+
+**Deploy window.** On production, `update.sh` pulls a new `:prod` at any time but restarts on it only inside `CA_MODE_DEPLOY_WINDOW` (`deploy/.env`, for example `02:00-05:00`; start included, end not; it may cross midnight) in `CA_MODE_DEPLOY_TZ` (default `Asia/Kolkata`). Outside it the timer logs `… is waiting for the deploy window` and exits successfully. It never holds back a first start (no app running) or going back from an image that failed. A window it cannot read fails every run, so the failure alert fires. Unset (staging) means any time.
+
+```bash
+/usr/local/bin/ca-mode-update --check-window          # open (02:00-05:00 Asia/Kolkata) or closed (…)
+sudo CA_MODE_DEPLOY_NOW=1 /usr/local/bin/ca-mode-update  # an urgent fix: deploy now, outside the window
+```
+
+**Owner setup (once, on GitHub).** These are settings, not files, so a pull request cannot make them:
+
+1. **Environment.** Settings → Environments → *New environment* `production`. Tick *Required reviewers* and add at least one person (you, or a teammate; tick *Prevent self-review* once there are two). Under *Deployment branches and tags*, choose *Selected branches and tags* and add `main`. The promote workflow refuses to run until the reviewer is there.
+2. **Repository variables.** Settings → Secrets and variables → Actions → *Variables*: `STAGING_URL` = `https://<staging host>` and `PRODUCTION_URL` = `https://129-225-97-229.sslip.io` (no trailing slash). They are addresses, not secrets.
+3. **Artifacts.** Settings → Actions → General → *Artifact and log retention*: keep it at 90 days (the longest a staging record lasts).
+
 ## Logs, restarts and monitoring
 
 - **Log size.** Every service logs through Docker's `json-file` driver with rotation (`max-size: 10m`, `max-file: 5`), so logs stay under about 50 MB per container on the small disk.
@@ -270,3 +326,12 @@ For the release that added the model queue, the chat time budget and `/readyz`, 
 For the release that streams chat progress, the image carries the change, but `deploy/app.env` may hold a workaround it no longer needs: remove `CHAT_DEADLINE_SECONDS=90` (and any lowered `AGENT_DEADLINE_SECONDS` / `PLAN_DEADLINE_SECONDS`) from it, then `docker compose up -d`. Without that step answers still work but are cut off at the lowered limit. `deploy/Caddyfile` needs no change: Caddy passes the event stream through live.
 
 For the release that added holding logos, optionally put `LOGO_DEV_TOKEN=<your logo.dev publishable key>` on the server (without it stocks show letters; fund logos need no key), then `docker compose up -d`. The app reads it from `deploy/app.env`, the file Compose passes to the app container (`deploy/.env` only feeds Compose itself, so a key placed there never reaches the app unless `docker-compose.yml` lists it). Every profile is asked to accept the updated privacy notice once.
+
+For the release that added staging and promotion (production runs `:prod`, deployed inside a window), in this order, so production never points at a tag that does not exist yet:
+
+1. **Staging server.** Create the second Always Free E2.1.Micro (Oracle console; the Always Free shape, never a paid one) and set it up as in [Staging and promotion](#staging-and-promotion): `deploy/.env` from `staging.env.example`, `deploy/app.env` from `app.staging.env.example`, a test Google OAuth client, the update timer. Then set the `STAGING_URL` and `PRODUCTION_URL` repository variables and create the `production` environment with its reviewers.
+2. **Merge, then let staging pass it.** After the merge, the "Publish image" run moves `:main`, staging deploys it, and *Smoke test staging* goes green.
+3. **Create `:prod`.** Run *Promote to production* with `main` and approve it. `:prod` now exists; production does not pull it yet.
+4. **Point production at `:prod`.** On the production server, in `/srv/ca-mode/app`: `git pull`, then in `.env` set `CA_MODE_IMAGE=ghcr.io/nishaanth419/camode:prod`, `CA_MODE_DEPLOY_WINDOW=02:00-05:00` and `CA_MODE_DEPLOY_TZ=Asia/Kolkata` (from `.env.example`). Reinstall the script: `sudo install -m 755 update.sh /usr/local/bin/ca-mode-update`, then check it with `/usr/local/bin/ca-mode-update --check-window`. The next timer run pulls `:prod`; if it differs from the running image, it deploys inside the window (or at once with `sudo CA_MODE_DEPLOY_NOW=1 /usr/local/bin/ca-mode-update`).
+
+Until step 4, production keeps following `:main` as before. If `CA_MODE_IMAGE` names `:prod` before step 3, every check fails to pull it and sends the failure alert.
