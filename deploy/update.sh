@@ -8,7 +8,9 @@
 #   4. if it is not, tag ca-mode:previous as ca-mode:current again, restart, and skip that image from then on
 # The ca-mode:current tag is the state Compose and this script share: a later plain `docker compose up -d`
 # runs whatever this script last deployed or went back to, never the image that failed.
-# Everyone signed in enters their PIN again after a restart (unlocked keys are in memory only).
+# Everyone signed in enters their PIN again after a restart (unlocked keys are in memory only), so with
+# CA_MODE_DEPLOY_WINDOW set (production) a new image is pulled at any time but deployed only inside that daily
+# window; staging leaves it unset. `update.sh --check-window` prints whether the window is open now.
 set -u
 
 cd "${CA_MODE_DEPLOY_DIR:-/srv/ca-mode/app}" || exit 1
@@ -21,8 +23,51 @@ env_value() {
     sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 
+# Minutes since midnight of an HH:MM time; nothing (and status 1) unless it is a valid 24-hour time.
+minutes() {
+  printf '%s' "$1" | grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$' || return 1
+  hours=${1%%:*}
+  mins=${1#*:}
+  echo $(( ${hours#0} * 60 + ${mins#0} ))
+}
+
+# Whether now is inside the deploy window: 0 open, 1 closed, 2 the window or its time zone is not valid.
+# An empty window is always open. The start is included and the end is not; a window may cross midnight.
+# CA_MODE_NOW (HH:MM) stands in for the clock in tests.
+in_deploy_window() {
+  [ -n "$WINDOW" ] || return 0
+  start=$(minutes "${WINDOW%%-*}") && end=$(minutes "${WINDOW#*-}") && [ "$start" != "$end" ] || {
+    log "CA_MODE_DEPLOY_WINDOW=$WINDOW is not HH:MM-HH:MM (two different 24-hour times)"
+    return 2
+  }
+  [ -f "/usr/share/zoneinfo/$WINDOW_TZ" ] || { log "CA_MODE_DEPLOY_TZ=$WINDOW_TZ is not a known time zone"; return 2; }
+  now=$(minutes "${CA_MODE_NOW:-$(TZ="$WINDOW_TZ" date +%H:%M)}") || { log "CA_MODE_NOW is not HH:MM"; return 2; }
+  if [ "$start" -lt "$end" ]; then
+    [ "$now" -ge "$start" ] && [ "$now" -lt "$end" ]
+  else
+    [ "$now" -ge "$start" ] || [ "$now" -lt "$end" ]
+  fi
+}
+
 IMAGE="${CA_MODE_IMAGE:-$(env_value CA_MODE_IMAGE)}"
 IMAGE="${IMAGE:-ghcr.io/nishaanth419/camode:main}"
+WINDOW="${CA_MODE_DEPLOY_WINDOW-$(env_value CA_MODE_DEPLOY_WINDOW)}"
+WINDOW_TZ="${CA_MODE_DEPLOY_TZ:-$(env_value CA_MODE_DEPLOY_TZ)}"
+WINDOW_TZ="${WINDOW_TZ:-Asia/Kolkata}"
+
+if [ "${1:-}" = --check-window ]; then
+  in_deploy_window
+  status=$?
+  case $status in
+    0) echo "open${WINDOW:+ ($WINDOW $WINDOW_TZ)}" ;;
+    1) echo "closed ($WINDOW $WINDOW_TZ)" ;;
+  esac
+  exit $status
+fi
+# A window that cannot be read fails every run (and so alerts) rather than deploying at the wrong time.
+in_deploy_window
+[ $? -eq 2 ] && exit 1
+
 STATE="${CA_MODE_UPDATE_STATE:-/srv/ca-mode/update}"
 CURRENT=ca-mode:current
 PREVIOUS=ca-mode:previous
@@ -60,6 +105,12 @@ if [ "$new" = "$running" ]; then
 fi
 if [ "$new" = "$bad" ]; then
   log "skipping $new: it failed its health check before"
+  exit 0
+fi
+# Hold a new image until the window opens, unless nothing is running (a first start or a stopped app signs
+# nobody out) or the operator asks for it now with CA_MODE_DEPLOY_NOW=1.
+if [ -n "$container" ] && [ "${CA_MODE_DEPLOY_NOW:-}" != 1 ] && ! in_deploy_window; then
+  log "$new is waiting for the deploy window ($WINDOW $WINDOW_TZ)"
   exit 0
 fi
 
