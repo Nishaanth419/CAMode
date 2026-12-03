@@ -117,6 +117,8 @@ The script also prints latency and tool and model calls per case. The phrase rul
 
 Most failures are the model's own arithmetic: lakh amounts written 100 times too large (₹8,10,00,000 for ₹8.1 lakh), a ₹79,000 fall reported as ₹790,000, and its own sums (the ₹25,000 gap behind a reconciliation warning). It also skipped the investigation for "check whether my holdings add up" in 2 of 3 runs, and it attributed a fund's rise to price when buying more units drove most of it. Exit status is 1 when a run passes fewer than `--min-pass` cases (default 6).
 
+**Re-run after the untrusted-data rule** (`ca-mode`, 3 runs × 10 cases, 2026-12-03): 21/30 cases passed, the same as the baseline (tool selection 24/24, arithmetic 24/30, answers with an unsupported claim 3/30, warning mentioned 8/12, insufficient-data honesty 7/9, case instructions 6/6; p50 19.4 s, max 109.7 s).
+
 ## Task contracts
 
 ```bash
@@ -138,6 +140,8 @@ The scripted cases check CA Mode's own handling: the contract and verdict, how t
 | No rejected tool calls (goal calculator) | 5/6 |
 | **Cases passed** | **18/24** |
 | Latency | p50 8.6 s, max 57.8 s; 1.5 model and 0.6 tool calls, about 3,400 tokens per case |
+
+**Re-run after the untrusted-data rule** (`ca-mode`, 3 runs × 8 cases, 2026-12-03): 19/24 cases passed (contract 15/15, figures traced 14/15, expected figures 7/9, clarifying question 5/6, no invented amounts 2/3, valid arguments 6/6; p50 7.6 s, max 36.9 s, about 2,800 tokens per case).
 
 ## Questions with several parts
 
@@ -171,7 +175,7 @@ python -m scripts.eval_workflows --provider ollama --runs 3 --baseline   # the s
 
 The INDmoney responses are synthetic but in the layouts recorded from the live tools on 2026-10-26, with the real tool schemas (`tests/fixtures/indmoney_market.py`, `indmoney_tools.json`).
 
-**Live results:** OpenAI's are [at the top](#measuring-the-answers-evals) (8/13); `ca-mode`'s are not recorded yet. Run the live and `--baseline` commands above and add the scores here (see [Future enhancements](future-enhancements.md)).
+**Live results:** OpenAI's are [at the top](#measuring-the-answers-evals) (8/13). `ca-mode` (3 runs × 13 cases, 2026-12-03): 14/39 (p50 91 s, max 216 s; 7.0 model and 4.9 tool calls per case), with misses on the same plan-and-compute cases as OpenAI and one empty model response. There is no earlier `ca-mode` score to compare with; run the `--baseline` command above and add its score here (see [Future enhancements](future-enhancements.md)).
 
 ## Prompt injection and the advice boundary
 
