@@ -275,6 +275,7 @@ flowchart LR
 
 - **Nothing in the app changes.** The database already runs in WAL mode (`db.initialize_db`) with a 30-second busy timeout, which is what Litestream needs. The daily and manual backups use SQLite's online backup API, which reads through the same WAL, so they work while Litestream runs (checked in the drill below).
 - **What goes to R2.** The whole database file and its changes: sealed chat history, snapshots and goals (unreadable without each profile's PIN or recovery code), plus what is stored plainly (profile display names, Google email addresses, plans, question counts, consent, sign-in times) and the INDmoney and broker tokens, which are encrypted with the master key. The master key folder is never mounted into the sidecar, so it is never sent: keep your own copy of `/srv/ca-mode/key/master.key` apart from the bucket, as the backups section above says. Without it, a restored database cannot read its tokens (people reconnect INDmoney); without a profile's PIN or recovery code, its history stays sealed.
+- **The privacy notice first.** This sends everyone's stored data to Cloudflare, so turn it on only once the privacy notice says so (and that deleted data stays in the replica for up to 7 days and in the daily copies for `OFFSITE_KEEP_DAYS`); the notice change bumps `POLICY_VERSION`, which asks every profile again.
 - **Cost.** R2's free allowance (at the time of writing 10 GB stored and a million writes a month, no charge for downloads) covers this app's database many times over. Check [R2 pricing](https://developers.cloudflare.com/r2/pricing/) and set a Cloudflare billing notification if your account has a card on file.
 
 **Set it up** (owner steps, once):
@@ -343,7 +344,7 @@ The privacy notice has to mention error reports before `SENTRY_DSN` is set on a 
 
 ## Admin metrics
 
-The admin page's *Answers* section shows, for the last 14 days: answers per day, the failure rate and failures by error code, p50 and p95 answer time, how many answers came from the backup provider after a failover, and for each provider the answers, failures, tokens per answer and estimated cost per answer. It needs no PIN: chat runs are sealed, so each answer instead adds one anonymous row to `answer_metrics` (`app/answer_metrics.py`) holding the local day (no time), the agent, the outcome and error code, the provider and whether it failed over, the duration, the number of model calls and the prompt and completion token counts. No profile, chat, question, answer or figure is stored, rows are kept 90 days, and profiles in private mode are never counted.
+The admin page's *Answers* section shows, for the last 14 days: answers per day, the failure rate and failures by error code, p50 and p95 answer time, how many answers came from the backup provider after a failover, and for each provider the answers, failures, tokens per answer and estimated cost per answer. It needs no PIN: chat runs are sealed, so each answer instead adds one anonymous row to `answer_metrics` (`app/answer_metrics.py`) holding the local day (no time), the agent, the outcome and error code, the provider and whether it failed over, the duration, the number of model calls and the prompt and completion token counts. No profile, chat, question, answer or figure is stored, rows are kept 90 days, and profiles in private mode are never counted. Recording is **off** until `ANSWER_METRICS_ENABLED=true` is in `deploy/app.env`: turn it on once the privacy notice describes these rows (the section says "Not recorded" until then).
 
 The cost is estimated when the page is read, from prices in `deploy/app.env` in US dollars per million tokens: `PRICE_OPENROUTER_INPUT_PER_MTOK` / `PRICE_OPENROUTER_OUTPUT_PER_MTOK`, `PRICE_OPENAI_INPUT_PER_MTOK` / `PRICE_OPENAI_OUTPUT_PER_MTOK` (any provider name works). Copy them from the provider's model page. A provider without both prices, or whose answers reported no token counts, shows no cost rather than zero. The total includes failed attempts, which spend tokens too.
 
@@ -433,7 +434,7 @@ For the release that moved answers to an API provider (OpenRouter, with OpenAI a
 
 For the release that added holding logos, optionally put `LOGO_DEV_TOKEN=<your logo.dev publishable key>` on the server (without it stocks show letters; fund logos need no key), then `docker compose up -d`. The app reads it from `deploy/app.env`, the file Compose passes to the app container (`deploy/.env` only feeds Compose itself, so a key placed there never reaches the app unless `docker-compose.yml` lists it). Every profile is asked to accept the updated privacy notice once.
 
-For the release that added Litestream, off-site copies, log alerts, error reports and answer metrics, the image needs nothing on the server: the admin page's *Answers* section fills from the first answer after the image is live. Each of the rest is optional and can be done in any order, after `git pull` in the deploy folder:
+For the release that added Litestream, off-site copies, log alerts, error reports and answer metrics, the image needs nothing on the server and changes nothing by itself: answer metrics, Litestream, off-site copies and error reports all stay off until turned on. Litestream, off-site copies, error reports and answer metrics each need the privacy notice to describe them first (a later release); the log check and the hardening steps do not. Each step is optional and can be done in any order, after `git pull` in the deploy folder:
 
 1. **Alerts and the log check** (needs only `CA_MODE_ALERT_URL` in `deploy/.env`):
    ```bash
@@ -450,5 +451,5 @@ For the release that added Litestream, off-site copies, log alerts, error report
    sudo systemctl daemon-reload
    sudo /usr/local/bin/ca-mode-offsite --dry-run && sudo systemctl enable --now ca-mode-offsite.timer
    ```
-4. **Error reports and cost estimates**: add `SENTRY_DSN` (once the privacy notice mentions error reports) and the `PRICE_*` values to `deploy/app.env` (see `app.env.example`), then `docker compose up -d`.
+4. **Error reports, answer metrics and cost estimates**: add `SENTRY_DSN` and `ANSWER_METRICS_ENABLED=true` (each once the privacy notice describes it) and the `PRICE_*` values to `deploy/app.env` (see `app.env.example`), then `docker compose up -d`.
 5. **Uptime monitors**, [Server hardening](#server-hardening-oracle-cloud) and [Pay As You Go](#pay-as-you-go-with-a-1-budget-alert) are done outside the deploy folder; follow those sections.
