@@ -533,7 +533,8 @@ def test_refusal_text_does_not_grant_finance_scope_to_followups():
 @pytest.mark.asyncio
 async def test_groq_context_keeps_original_question_after_retry_nudge(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    monkeypatch.setattr(agent, "GROQ_INPUT_TOKEN_BUDGET", 5600)
+    # Just above what the system prompt, question and tool result need, so the retry nudge would crowd out the question.
+    monkeypatch.setattr(agent, "GROQ_INPUT_TOKEN_BUDGET", 6000)
     question = "What is my portfolio worth? " + "Please include detail. " * 60
 
     async def fake_fetch(url, token):
