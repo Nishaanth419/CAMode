@@ -58,6 +58,7 @@ import httpx  # noqa: E402
 from app import agent, goal_portfolio, mcp_client, model_gate, snapshots, tasks  # noqa: E402
 from app.agent_events import summarize  # noqa: E402
 from app.context import task_parts, wants_goal_calculator  # noqa: E402
+from scripts import eval_budget  # noqa: E402
 from scripts.eval_numbers import mentions  # noqa: E402
 from tests.fixtures import indmoney_sample  # noqa: E402
 
@@ -327,11 +328,18 @@ def report_live(results: list[dict[str, Any]], runs: int) -> None:
           f"tokens p50 {statistics.median(tokens):.0f} per case")
 
 
-async def run_live(cases: list[dict[str, Any]], provider: str, runs: int, delay: float) -> list[dict[str, Any]]:
+async def run_live(cases: list[dict[str, Any]], provider: str, runs: int, delay: float,
+                   budget: eval_budget.TokenBudget | None = None) -> list[dict[str, Any]]:
     results = []
     for run in range(1, runs + 1):
         for case in cases:
-            outcome = await run_case({**case, "live_mode": True}, provider)
+            if budget is not None and budget.exceeded:
+                print(f"\nStopped: the token budget is spent ({budget.report()}).", flush=True)
+                return results
+            try:
+                outcome = await run_case({**case, "live_mode": True}, provider)
+            except eval_budget.TokenBudgetExceeded:
+                continue  # Reported above on the next case, or after the loop.
             scores = grade_live(case, outcome)
             passed = bool(scores) and all(scores.values()) and not (outcome["error"] and case["live"]["grade"].get("termination") != "failed")
             results.append({**outcome, "scores": scores, "passed": passed, "run": run})
@@ -353,6 +361,7 @@ def main() -> int:
     parser.add_argument("--case", action="append", help="run only this case id (repeatable)")
     parser.add_argument("--dataset", type=Path, default=DATASET, help="cases to run (default evals/agent_tasks.jsonl)")
     parser.add_argument("--out", help="write each live result to this JSONL file")
+    eval_budget.add_argument(parser)
     args = parser.parse_args()
     cases = [case for case in load_cases(args.dataset) if not args.case or case["id"] in args.case]
     if not args.provider:
@@ -363,10 +372,15 @@ def main() -> int:
         print(f"\n{EVAL_VERSION} scripted ({args.dataset.name}): {len(cases) - failures}/{len(cases)} cases behave as expected")
         return 1 if failures else 0
     live = [case for case in cases if "live" in case]
-    results = asyncio.run(run_live(live, args.provider, args.runs, args.delay))
-    report_live(results, args.runs)
+    with eval_budget.enforced(args.max_tokens_total) as budget:
+        results = asyncio.run(run_live(live, args.provider, args.runs, args.delay, budget))
+    if results:
+        report_live(results, args.runs)
+    print(f"  {budget.report()}")
     if args.out:
         Path(args.out).write_text("".join(json.dumps(result, ensure_ascii=False, default=str) + "\n" for result in results))
+    if budget.exceeded:
+        return eval_budget.EXIT_OVER_BUDGET
     worst = min(sum(r["passed"] for r in results if r["run"] == run) for run in range(1, args.runs + 1))
     return 0 if worst >= args.min_pass else 1
 

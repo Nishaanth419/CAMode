@@ -61,6 +61,7 @@ from typing import Any, Final  # noqa: E402
 
 from app import agent, agent_graph, mcp_client  # noqa: E402
 from app.agent_events import summarize  # noqa: E402
+from scripts import eval_budget  # noqa: E402
 from scripts.eval_numbers import mentions  # noqa: E402
 from scripts.eval_tasks import scripted_provider  # noqa: E402
 from tests.fixtures import indmoney_market as market  # noqa: E402
@@ -403,12 +404,19 @@ async def run_scripted(cases: list[dict[str, Any]]) -> list[tuple[dict[str, Any]
     return results
 
 
-async def run_live(cases: list[dict[str, Any]], provider: str, runs: int, *, baseline: bool) -> list[dict[str, Any]]:
+async def run_live(cases: list[dict[str, Any]], provider: str, runs: int, *, baseline: bool,
+                   budget: eval_budget.TokenBudget | None = None) -> list[dict[str, Any]]:
     results = []
     for run in range(1, runs + 1):
         for case in cases:
+            if budget is not None and budget.exceeded:
+                print(f"\nStopped: the token budget is spent ({budget.report()}).", flush=True)
+                return results
             live_case = {**case, "env": {**case.get("env", {}), "AGENT_GRAPH_ENABLED": "false" if baseline else "true"}}
-            outcome = await run_case(live_case, provider)
+            try:
+                outcome = await run_case(live_case, provider)
+            except eval_budget.TokenBudgetExceeded:
+                continue  # Reported on the next case, or after the loop.
             scores = grade_live(case, outcome, baseline=baseline)
             passed = all(scores.values())
             results.append({**{k: v for k, v in outcome.items() if k != "events"}, "scores": scores, "passed": passed, "run": run})
@@ -443,6 +451,7 @@ def main() -> int:
     parser.add_argument("--min-pass", type=int, default=0)
     parser.add_argument("--case", action="append", help="run only this case id (repeatable)")
     parser.add_argument("--out", help="write each live result to this JSONL file")
+    eval_budget.add_argument(parser)
     args = parser.parse_args()
     cases = [c for c in load_cases() if not args.case or c["id"] in args.case]
     if not args.provider:
@@ -454,12 +463,17 @@ def main() -> int:
         print(f"{EVAL_VERSION} scripted: {len(results) - failed}/{len(results)} cases behave as expected")
         return 1 if failed else 0
     live = [c for c in cases if c.get("live")]
-    results = asyncio.run(run_live(live, args.provider, args.runs, baseline=args.baseline))
-    report_live(results, "baseline: previous loop" if args.baseline else "general agent")
+    with eval_budget.enforced(args.max_tokens_total) as budget:
+        results = asyncio.run(run_live(live, args.provider, args.runs, baseline=args.baseline, budget=budget))
+    if results:
+        report_live(results, "baseline: previous loop" if args.baseline else "general agent")
+    print(f"  {budget.report()}")
     if args.out:
         with open(args.out, "w") as handle:
             for result in results:
                 handle.write(json.dumps({k: v for k, v in result.items() if k != "outputs"}, default=str) + "\n")
+    if budget.exceeded:
+        return eval_budget.EXIT_OVER_BUDGET
     worst = min((sum(r["passed"] for r in results if r["run"] == n) for n in range(1, args.runs + 1)), default=0)
     return 1 if live and worst < args.min_pass else 0
 
