@@ -134,8 +134,20 @@ def drop_breadcrumb(crumb: dict[str, Any], hint: Any = None) -> None:
     return None
 
 
+_started = False
+
+
+def capture(error: BaseException) -> None:
+    """Report a caught exception (scrubbed like any event); nothing unless ``init()`` started Sentry."""
+    if _started:
+        import sentry_sdk
+
+        sentry_sdk.capture_exception(error)
+
+
 def init(**options: Any) -> bool:
     """Start Sentry when ``SENTRY_DSN`` is set; return whether it started. ``options`` are for tests (``transport``)."""
+    global _started
     if not (address := options.pop("dsn", None) or dsn()):
         return False
     import sentry_sdk
@@ -167,5 +179,6 @@ def init(**options: Any) -> bool:
         ],
         **options,
     )
+    _started = True
     logger.info("error_reports_enabled", extra={"release": release() or "unknown"})
     return True

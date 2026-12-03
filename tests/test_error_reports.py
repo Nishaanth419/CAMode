@@ -42,6 +42,7 @@ class CapturingTransport(Transport):
 @pytest.fixture
 def sentry(monkeypatch):
     monkeypatch.delenv("SENTRY_DSN", raising=False)
+    monkeypatch.setattr(error_reports, "_started", False)  # put back after the test
     monkeypatch.setenv("SENTRY_RELEASE", "sha-1234567")
     monkeypatch.setenv("SENTRY_TRACES_SAMPLE_RATE", "1.0")
     transport = CapturingTransport()
@@ -55,6 +56,19 @@ def test_off_without_a_dsn(monkeypatch):
     monkeypatch.delenv("SENTRY_DSN", raising=False)
     assert error_reports.init() is False
     assert not sentry_sdk.get_client().is_active()
+    error_reports.capture(ValueError(MESSAGE))  # a no-op without init()
+
+
+def test_capture_sends_a_caught_error_as_its_type_only(sentry):
+    try:
+        raise KeyError(MESSAGE)
+    except KeyError as error:
+        error_reports.capture(error)
+    sentry_sdk.flush()
+    [event] = sentry.items("event")
+    assert [value["type"] for value in event["exception"]["values"]] == ["KeyError"]
+    for secret in SECRETS:
+        assert secret not in sentry.text()
 
 
 def test_release_and_sampling_from_env(monkeypatch):
