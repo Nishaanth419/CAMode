@@ -53,11 +53,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>/dev/null) || reviewers=0
-          # Anything but a positive count (an error body, nothing) refuses.
+          if ! reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>api-error.txt); then
+            echo "::error::Could not read the production environment: $(tr '\n' ' ' < api-error.txt). If it does not exist, create it (docs/hosting.md, Staging and promotion)."
+            exit 1
+          fi
+          # Anything but a positive count refuses.
           if ! printf '%s' "$reviewers" | grep -Eq '^[1-9][0-9]*$'; then
-            echo "::error::The production environment has no required reviewers; set it up first (docs/hosting.md, Staging and promotion)."
+            echo "::error::The production environment has no required reviewers; add one first (docs/hosting.md, Staging and promotion)."
             exit 1
           fi
 
@@ -129,7 +132,7 @@ jobs:
             echo "commit=$commit" >> "$GITHUB_OUTPUT"
             exit 0
           done
-          echo "::error::Staging has not passed $DIGEST: no successful 'Smoke test staging' on main recorded it. Let staging run it (or re-run its Publish image workflow) first."
+          echo "::error::Staging has not passed $DIGEST: no successful 'Smoke test staging' on main recorded it. Only an image staging ran and passed can be promoted (docs/hosting.md, Staging and promotion)."
           exit 1
 
   promote:

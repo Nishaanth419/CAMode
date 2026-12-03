@@ -124,6 +124,7 @@ jobs:
 
   # Skipped until the STAGING_URL repository variable is set; without its record no digest can be promoted.
   smoke-staging:
+    # promote.yml finds this job by its name: rename both together, or every promotion is refused.
     name: Smoke test staging
     needs: image
     if: needs.image.outputs.moved == 'true' && vars.STAGING_URL != ''
@@ -162,5 +163,6 @@ jobs:
           name: ${{ steps.record.outputs.name }}
           path: staging-healthy.txt
           if-no-files-found: error
-          # A digest can be promoted while its record lasts; after that, publish it again (re-run this workflow).
+          # A digest can be promoted while its record lasts. A re-run only records again while its commit is still
+          # the head of main (older runs do not move :main, so staging never runs them); docs/hosting.md.
           retention-days: 90
