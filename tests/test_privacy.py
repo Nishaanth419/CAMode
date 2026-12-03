@@ -4,6 +4,7 @@ import asyncio
 import json
 import sqlite3
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -55,7 +56,7 @@ def test_new_profile_must_accept_notice_before_chatting(client, unconsented):
     assert state["consentRequired"] is True
     assert state["policyVersion"] == privacy.POLICY_VERSION
     titles = [item["title"] for item in state["notice"]]
-    assert titles[0] == "What is saved, and where" and "Where your questions go" in titles
+    assert titles[0] == "Who is responsible for your data" and "Where your questions go" in titles
 
     blocked = client.post("/api/chats", json={"agentType": "finance"})
     assert blocked.status_code == 403
@@ -311,7 +312,7 @@ def test_notice_says_a_hosted_copy_sends_answers_to_openrouter_and_openai():
     assert "OpenRouter by default, and OpenAI when OpenRouter fails" in questions
     assert "do not keep or train on it" in questions  # agent.request_extras asks for data_collection deny
     assert "operator's own machine" not in json.dumps(privacy.NOTICE)
-    assert privacy.POLICY_VERSION == "2026-12-02.1"
+    assert privacy.POLICY_VERSION == "2026-12-03.1"
 
 
 def test_notice_covers_backups_cloudflare_and_credits(monkeypatch):
@@ -336,7 +337,7 @@ def test_notice_covers_backups_cloudflare_and_credits(monkeypatch):
     assert "monthly credits" in limits_text and "top-up credits" in limits_text
     assert "in progress" in limits_text
     assert "credits used this month" in sections["What whoever runs CA Mode can see"]
-    assert privacy.POLICY_VERSION == "2026-12-02.1"
+    assert privacy.POLICY_VERSION == "2026-12-03.1"
 
 
 def test_capture_finishing_after_switch_to_private_is_not_stored(client, signed_in):
@@ -363,7 +364,7 @@ def test_notice_mentions_logos():
     assert "shared" in logos and "export" in logos and "letter" in logos
     assert "up to 10" in logos and "network address" in logos and "signed" in logos
     assert "(logo.dev)" not in logos and "never your name, your amounts or your other holdings" not in logos
-    assert privacy.POLICY_VERSION == "2026-12-02.1"
+    assert privacy.POLICY_VERSION == "2026-12-03.1"
 
 
 def test_notice_names_the_tax_slab():
@@ -392,3 +393,58 @@ def test_tax_slab_can_be_cleared(client, signed_in):
     client.put("/api/profile", json={"taxSlabPct": 30, "riskAppetite": "low"})
     assert client.put("/api/profile", json={"taxSlabPct": None, "riskAppetite": "low"}).json()["profile"] == {
         "riskAppetite": "low"}
+
+
+def _sections() -> dict[str, str]:
+    return {item["title"]: item["body"] for item in privacy.NOTICE}
+
+
+def test_notice_retention_matches_the_code():
+    # Each figure the notice quotes is pinned to the constant that enforces it: changing one fails here until the
+    # notice is updated and POLICY_VERSION bumped.
+    from app import agent_runs, cas, chats, housekeeping, investigations, page_views, users as users_module
+
+    retention = _sections()["How long each kind of data is kept"]
+    assert chats.CHAT_TTL_MS == 30 * 24 * 60 * 60 * 1000 and chats.MAX_CHATS_PER_USER == 50
+    assert "Chats: 30 days after the last message, at most 50." in retention
+    assert agent_runs.KEEP_RUNS == 200 and "the last 200, none older than 30 days" in retention
+    assert cas.KEEP_STATEMENTS == 12 and "the last 12 statements" in retention
+    assert investigations.KEEP_INVESTIGATIONS == 50 and "Investigations: the last 50." in retention
+    assert page_views.RETENTION_DAYS == 90 and "Page-view counts: 90 days" in retention
+    assert users_module.SESSION_MAX_AGE_SECONDS == 30 * 24 * 60 * 60 and "30 days after last use" in retention
+    assert housekeeping.UNBOUND_SESSION_SECONDS == 8 * 60 * 60 and "8 hours for a sign-in" in retention
+    assert "(30, 90, 180 or 365 days)" in retention and "shorter limit" in retention
+    assert "Question counts: today and yesterday." in retention
+    assert "no automatic deletion of a profile" in retention
+
+
+def test_notice_names_the_backups_pulled_to_the_operators_computer():
+    backups = _sections()["Backups"]
+    # deploy/pull-backups.sh: twice a day, CA_MODE_BACKUP_KEEP defaults to 30.
+    script = (Path(__file__).resolve().parent.parent / "deploy" / "pull-backups.sh").read_text(encoding="utf-8")
+    assert 'KEEP="${CA_MODE_BACKUP_KEEP:-30}"' in script
+    assert "twice a day, keeping the last 30" in backups
+
+
+def test_notice_covers_the_dpdp_sections_with_owner_placeholders():
+    sections = _sections()
+    for title in ("Who is responsible for your data", "Why your data is used", "Who handles your data for CA Mode",
+                  "Data sent outside India", "How long each kind of data is kept", "Your rights", "Grievance officer",
+                  "If there is a breach", "Children", "Not investment advice", "Server logs"):
+        assert title in sections, title
+    assert privacy.DATA_FIDUCIARY in sections["Who is responsible for your data"]
+    assert privacy.GRIEVANCE_OFFICER in sections["Grievance officer"]
+    assert privacy.GRIEVANCE_RESPONSE in sections["Grievance officer"]
+    assert privacy.BREACH_TIMELINE in sections["If there is a breach"]
+    for value in (privacy.DATA_FIDUCIARY, privacy.HOSTED_SITE, privacy.GRIEVANCE_OFFICER, privacy.GRIEVANCE_RESPONSE,
+                  privacy.BREACH_TIMELINE):
+        assert "[[OWNER:" in value  # filled in by the owner after legal review
+    rights = sections["Your rights"]
+    for feature in ("Export my data", "Goals page", "delete the profile", "nominee", "withdraw consent"):
+        assert feature in rights
+    processors = sections["Who handles your data for CA Mode"]
+    for name in ("OpenRouter", "OpenAI", "Groq", "INDmoney", "logo.dev", "Google", "Oracle Cloud", "Cloudflare"):
+        assert name in processors
+    assert "No error reports are sent to an outside error-tracking service" in processors
+    assert "18 or older" in sections["Children"]
+    assert "does not log your chats, PIN, recovery code, tokens or PAN" in sections["Server logs"]
