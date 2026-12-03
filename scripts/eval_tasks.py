@@ -174,7 +174,8 @@ def scripted_replies(script: list[dict[str, Any]]) -> list[dict[str, Any] | Exce
 
 
 @contextlib.contextmanager
-def scripted_provider(script: list[dict[str, Any]]) -> Iterator[None]:
+def scripted_provider(script: list[dict[str, Any]], requests: list[dict[str, Any]] | None = None) -> Iterator[None]:
+    """Answer each model call with the script's next reply; ``requests`` (when given) collects each request body."""
     replies = scripted_replies(script)
     original, original_backoff = agent.httpx.AsyncClient, model_gate.BACKOFF_SECONDS
 
@@ -189,6 +190,8 @@ def scripted_provider(script: list[dict[str, Any]]) -> Iterator[None]:
             return None
 
         async def post(self, url: str, **kwargs: Any) -> httpx.Response:
+            if requests is not None:
+                requests.append(kwargs.get("json") or {})
             if not replies:
                 raise AssertionError("the agent asked the model more often than the case scripts")
             reply = replies.pop(0)

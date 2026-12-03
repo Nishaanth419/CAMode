@@ -115,6 +115,8 @@ class FakeIndmoney:
         return None
 
     def respond(self, name: str, arguments: dict[str, Any]) -> Any:
+        if name in (self.spec.get("responses") or {}):  # A case's own payload (synthetic layout, e.g. news text).
+            return self.spec["responses"][name]
         if name == "lookup_ind_keys":
             found = []
             for query in arguments.get("names") or []:
@@ -274,7 +276,7 @@ async def run_case(case: dict[str, Any], provider: str) -> dict[str, Any]:
     with patched(fake, case) as raw:
         try:
             result = await agent.run_agent(case["message"], "https://mcp.invalid/eval", "eval-token", case.get("history", []),
-                                           "portfolio", provider, context=build_context(case))
+                                           case.get("agent", "portfolio"), provider, context=build_context(case))
             answer, events, verdict = str(result), result.events, result.verdict
         except agent.AgentRunError as exc:
             error, events, verdict = str(exc), exc.events, exc.verdict
@@ -293,8 +295,9 @@ async def run_case(case: dict[str, Any], provider: str) -> dict[str, Any]:
         elif event["kind"] == "tool_call" and batches:
             batches[-1].append(event["name"])
     plan_stop = next((e for e in reversed(events) if e["kind"] == "plan_stop"), {})
+    route = next((e for e in events if e["kind"] == "route"), {})
     return {
-        "id": case["id"], "answer": answer, "error": error, "latency": time.perf_counter() - started,
+        "id": case["id"], "answer": answer, "error": error, "latency": time.perf_counter() - started, "route": route.get("category"),
         "termination": termination.get("reason"), "code": termination.get("code"), "task": (verdict or {}).get("task"),
         "verdict": (verdict or {}).get("status"), "planStop": plan_stop.get("reason"),
         "retries": [e["reason"] for e in events if e["kind"] == "retry"],
