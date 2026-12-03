@@ -23,6 +23,11 @@ COPY frontend ./frontend
 # Operator commands (python -m scripts.plans / backup / page_views) run inside the container.
 COPY scripts ./scripts
 
+# The commit the image was built from (the "Publish image" workflow passes --build-arg APP_REVISION=<sha>), which error
+# reports name as their release (app/error_reports.py). Empty for a local build. Set last, so the layers above stay cached.
+ARG APP_REVISION=""
+ENV APP_REVISION=$APP_REVISION
+
 USER camode:camode
 
 EXPOSE 8080
