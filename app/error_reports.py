@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Any, Final
+from typing import Any, Final, cast
 
 logger = logging.getLogger("ca_mode.error_reports")
 
@@ -109,7 +109,7 @@ def scrub_event(event: dict[str, Any], hint: Any = None) -> dict[str, Any]:
 
 
 def _span(span: dict[str, Any]) -> dict[str, Any]:
-    kept = {key: span[key] for key in _SPAN_KEYS if key in span}
+    kept: dict[str, Any] = {key: span[key] for key in _SPAN_KEYS if key in span}
     if isinstance(description := span.get("description"), str):
         kept["description"] = description.split("?", 1)[0].split("#", 1)[0][:200]
     return kept
@@ -154,8 +154,9 @@ def init(**options: Any) -> bool:
         max_request_body_size="never",
         max_breadcrumbs=0,
         traces_sample_rate=traces_sample_rate(),
-        before_send=scrub_event,
-        before_send_transaction=scrub_transaction,
+        # The SDK types events as its own TypedDict; these take and return plain dicts of the same shape.
+        before_send=cast(Any, scrub_event),
+        before_send_transaction=cast(Any, scrub_transaction),
         before_breadcrumb=drop_breadcrumb,
         integrations=[
             # Route templates (/api/chats/{chat_id}) instead of addresses, which carry ids.
