@@ -115,18 +115,20 @@ async def classify(
         # The local model samples at temperature 1 (gpt-oss default), which now and then labelled a price-chart
         # request general_finance. Not set for cloud providers: some reasoning models reject a temperature.
         payload["temperature"] = 0
+    payload.update(config.get("extra_body") or {})  # OpenRouter's host choice (agent.request_extras)
     if provider == "groq":
         # Groq's gpt-oss reasons before calling the tool; 100 tokens cut it off (HTTP 400, no tool call).
         payload["max_tokens"] = 512
     try:
         timeout = config.get("router_timeout", ROUTER_TIMEOUT_SECONDS)
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT_SECONDS))) as client:
-            # Queued with the answer's calls (model_gate); ModelBusy and DeadlineReached reach the caller.
+            # Queued with the answer's calls (model_gate); ModelBusy and DeadlineReached reach the caller. Not
+            # retried: the keyword rules answer at once, and a retried classifier would slow every chat in an outage.
             response = await model_gate.call(provider, lambda: client.post(
                 f"{config['base_url']}/chat/completions",
                 headers={"Authorization": f"Bearer {config['api_key']}", "Content-Type": "application/json"},
                 json=payload,
-            ))
+            ), retry=False)
     except httpx.HTTPError as exc:
         raise RouterError(f"Classifier request failed: {type(exc).__name__}") from exc
     if not response.is_success:

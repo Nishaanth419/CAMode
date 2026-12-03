@@ -9,6 +9,8 @@ they could not read that tag). ``/api/``, ``/auth/`` and ``/admin`` are disallow
 from __future__ import annotations
 
 import functools
+import os
+import re
 from datetime import date
 from html import escape
 from pathlib import Path
@@ -24,10 +26,24 @@ PRICING_PATH: Final = "/pricing"
 TERMS_PATH: Final = "/terms"
 INDEXABLE_PATHS: Final = (PRIVACY_PATH, TERMS_PATH, PRICING_PATH)
 # Change with the wording of ``terms_page()``.
-TERMS_UPDATED: Final = date(2026, 11, 10)
+TERMS_UPDATED: Final = date(2026, 12, 3)
+# Governing law and courts for the terms; the owner fills this in after legal review (``grep -rnF '[[OWNER:' app docs``).
+GOVERNING_LAW: Final = "[[OWNER: governing law and courts, for example the laws of India and the courts at a named city]]"
+_HTTP_URL: Final = re.compile(r"^https?://[^\s\"'<>]+$")
 ORIGIN_PLACEHOLDER: Final = "{{origin}}"
 # Paths whose 404s stay JSON for API clients; everything else gets the HTML page.
 API_PREFIXES: Final = ("/api/", "/auth/")
+
+
+def status_page_url() -> str | None:
+    """The public status page (``STATUS_PAGE_URL``), when it is an http(s) address; unset hides every link to it."""
+    value = os.getenv("STATUS_PAGE_URL", "").strip()
+    return value if _HTTP_URL.match(value) else None
+
+
+def _status_link() -> str:
+    url = status_page_url()
+    return f' <a class="public-link" href="{escape(url, quote=True)}" rel="noopener">Service status</a>' if url else ""
 
 
 def policy_updated_on() -> date:
@@ -122,55 +138,87 @@ def privacy_page() -> str:
     body = f"""    <h1>Privacy policy</h1>
     <p class="public-meta">Last updated <time datetime="{updated.isoformat()}">{updated.day} {updated:%B %Y}</time>
       · Notice version {escape(privacy.POLICY_VERSION)}</p>
-    <p class="public-lead">CA Mode runs on the computer it is installed on. This is the same notice each profile
-      reads and accepts before it can chat, connect INDmoney or save history.</p>
+    <p class="public-lead">How CA Mode uses your personal data, under India's Digital Personal Data Protection Act,
+      2023. This is the same notice each profile reads and accepts before it can chat, connect INDmoney or save
+      history.</p>
 {sections}    <p><a class="public-button" href="/">Open CA Mode</a> <a class="public-link" href="{TERMS_PATH}">Terms of use</a>
-      <a class="public-link" href="{PRICING_PATH}">Pricing</a></p>"""
+      <a class="public-link" href="{PRICING_PATH}">Pricing</a>{_status_link()}</p>"""
     return _page(
         title="Privacy policy",
-        description="What CA Mode saves on your computer, what it sends to the AI model you choose, and how to export or delete your data.",
+        description="What CA Mode stores, who processes it, how long it is kept, and how to see, correct or delete your data.",
         body=body,
         is_indexable=True,
     )
 
 
 def terms_page() -> str:
-    """Return the terms of use: plain rules for using CA Mode, without promises the code does not keep."""
+    """Return the terms of use: plain rules for using CA Mode, without promises the code does not keep.
+
+    DRAFT FOR LEGAL REVIEW: the wording is not legal advice; ``GOVERNING_LAW`` and the privacy notice's
+    ``[[OWNER: ...]]`` values must be filled in and reviewed by a lawyer before a public launch.
+    """
     contact = plans.contact_email()
     reach = (
         f'<a class="public-link" href="mailto:{escape(contact, quote=True)}">{escape(contact)}</a>'
         if contact else "whoever runs this copy of CA Mode"
     )
+    status = status_page_url()
+    status_text = (
+        f' Planned work and outages are posted on the <a class="public-link" href="{escape(status, quote=True)}" '
+        'rel="noopener">status page</a>.' if status else ""
+    )
     sections = (
-        ("What CA Mode is",
-         "CA Mode is a finance assistant. Its answers are written by an AI model from your question, the data you "
-         "connect and the details you enter, and they can be wrong or out of date. They are general information, "
-         "not investment, tax or legal advice, and CA Mode is not a registered investment adviser. Check anything "
-         "important yourself, or with a qualified adviser, before you act on it."),
+        ("Who runs CA Mode",
+         f"The hosted copy of CA Mode is run by {escape(privacy.DATA_FIDUCIARY)}. A copy that you or someone else runs "
+         "on another computer is run by them, and these terms apply between you and them."),
+        ("Information and education only",
+         f"{escape(privacy.ADVICE_DISCLAIMER)} They are written by an AI model from your question, the data "
+         "you connect and the details you enter, and they can be wrong, incomplete or out of date. They are not "
+         "tax or legal advice either. Check anything important yourself, or with a SEBI-registered adviser or "
+         "another qualified professional, before you act on it. Decisions you make, and their results, are yours."),
+        ("No trading",
+         "CA Mode only reads your holdings and related data. It cannot place, change or cancel orders, start or "
+         "stop SIPs, or move money, and it is not meant to tell you to buy or sell a particular investment."),
+        ("Who can use it",
+         "You must be 18 or older and able to agree to these terms. Use CA Mode only for your own finances, with "
+         "accounts and statements that are yours."),
         ("Your profile",
          "Keep your PIN and recovery code to yourself. Your saved history is locked with them: if you lose both, "
          "nobody can recover it, including whoever runs CA Mode. You are responsible for what is done with your "
-         "profile while it is signed in."),
+         "profile while it is signed in, and for the accuracy of the details you enter."),
         ("Connected accounts",
-         "When you connect INDmoney or a broker, CA Mode only reads your holdings and related data. It cannot place "
-         "or change orders or move money. Your use of those services stays under their own terms."),
+         "When you connect INDmoney or a broker, you allow CA Mode to read your holdings from it on your behalf. "
+         "Your use of those services stays under their own terms, and CA Mode is not responsible for the data they "
+         "provide."),
         ("Using CA Mode fairly",
-         "Do not try to reach other people's profiles or data, get around usage limits, overload the service, or "
-         "use it for anything unlawful. A shared copy may limit how many questions you can ask, and whoever runs it "
-         "can sign a profile out, change its plan or delete it."),
-        ("Plans and payment",
-         f'Plans, prices, credits and the refund policy are on the <a class="public-link" href="{PRICING_PATH}">pricing page</a>. '
-         "There is no online checkout: plan changes are made by whoever runs this copy."),
+         "Do not try to reach other people's profiles or data, get around usage limits, overload the service, "
+         "copy it with automated tools, or use it for anything unlawful."),
+        ("Plans, limits and payment",
+         f'Plans, prices, credits, daily limits and the refund policy are on the <a class="public-link" href="{PRICING_PATH}">pricing page</a>. '
+         "There is no online checkout: plan changes are made by whoever runs this copy. Limits may change, and "
+         "the pricing page always shows the current ones."),
         ("Availability",
-         "CA Mode may be unavailable at times, for example while it is updated or when the computer that runs its "
-         "AI model is offline, and features may change or be removed."),
+         "CA Mode is provided as it is, without a service level agreement. It may be slow or unavailable at "
+         "times, for example while it is updated or when an AI provider, INDmoney or a broker is down, and "
+         f"features may change or be removed.{status_text}"),
+        ("Ending your use",
+         "You can stop at any time and delete your profile from the profile dialog, which deletes everything "
+         "stored for it (see the privacy policy for backups). Whoever runs CA Mode may sign out, limit or delete "
+         "a profile that breaks these terms or the law, and may stop offering the service; paid plans are then "
+         "handled as the refund policy says."),
+        ("Liability",
+         "As far as the law allows, whoever runs CA Mode is not liable for losses from decisions made on its "
+         "answers, from wrong or missing data provided by INDmoney, brokers or other sources, or from the "
+         "service being unavailable."),
         ("Your data",
-         f'What CA Mode saves, where it is sent and how to export or delete it is in the '
+         f'What CA Mode saves, who processes it, how long it is kept and how to see, correct or delete it is in the '
          f'<a class="public-link" href="{PRIVACY_PATH}">privacy policy</a>.'),
-        ("Changes and questions",
+        ("Governing law",
+         f"These terms are governed by {escape(GOVERNING_LAW)}."),
+        ("Changes and contact",
          f"These terms may change; the date at the top shows the last change. Questions go to {reach}."),
     )
-    # Section bodies are fixed text written above; only the contact address comes from configuration (escaped).
+    # Section bodies are fixed text written above; values from configuration or constants are escaped.
     body_sections = "".join(
         f'    <section>\n      <h2>{escape(title)}</h2>\n      <p>{text}</p>\n    </section>\n' for title, text in sections
     )
@@ -178,10 +226,10 @@ def terms_page() -> str:
     <p class="public-meta">Last updated <time datetime="{TERMS_UPDATED.isoformat()}">{TERMS_UPDATED.day} {TERMS_UPDATED:%B %Y}</time></p>
     <p class="public-lead">The rules for using this copy of CA Mode, in plain words.</p>
 {body_sections}    <p><a class="public-button" href="/">Open CA Mode</a> <a class="public-link" href="{PRIVACY_PATH}">Privacy policy</a>
-      <a class="public-link" href="{PRICING_PATH}">Pricing</a></p>"""
+      <a class="public-link" href="{PRICING_PATH}">Pricing</a>{_status_link()}</p>"""
     return _page(
         title="Terms of use",
-        description="The rules for using CA Mode: answers are not financial advice, connected accounts are read-only, and fair use.",
+        description="The rules for using CA Mode: information and education only, not investment advice; read-only accounts; fair use.",
         body=body,
         is_indexable=True,
     )
@@ -203,12 +251,12 @@ def admin_page() -> str:
 
 
 def not_found_page() -> str:
-    body = """    <div class="public-not-found">
+    body = f"""    <div class="public-not-found">
       <p class="public-code" aria-hidden="true">404</p>
       <h1>Page not found</h1>
       <p class="public-lead">This address is not part of CA Mode. It may have been mistyped, or the page has moved.</p>
       <p class="public-links"><a class="public-button" href="/">Go to CA Mode</a> <a class="public-link" href="/pricing">Pricing</a>
-        <a class="public-link" href="/privacy">Privacy policy</a> <a class="public-link" href="/terms">Terms of use</a></p>
+        <a class="public-link" href="/privacy">Privacy policy</a> <a class="public-link" href="/terms">Terms of use</a>{_status_link()}</p>
     </div>"""
     return _page(
         title="Page not found",
@@ -257,7 +305,7 @@ def pricing_page() -> str:
 {cards}    </div>
     <section>
       <h2>Why a team costs more than one person</h2>
-      <p>Individual plans share one copy of CA Mode whose answers come from a privately hosted language model, and each
+      <p>Individual plans share one copy of CA Mode whose answers come by default from model hosts that say they keep no prompts (with OpenAI as a backup), and each
         month comes with its own credits. A team or organisation gets its own hosted copy: a server, its
         own database and a model sized for more people, which we set up, back up and keep running. That hosting is what
         raises the price, so it depends on how many members you have and how much they ask.</p>
@@ -288,12 +336,12 @@ def pricing_page() -> str:
       </ul>
     </section>
     <p><a class="public-button" href="/">Open CA Mode</a> <a class="public-link" href="{PRIVACY_PATH}">Privacy policy</a>
-      <a class="public-link" href="{TERMS_PATH}">Terms of use</a></p>"""
+      <a class="public-link" href="{TERMS_PATH}">Terms of use</a>{_status_link()}</p>"""
     return _page(
         title="Pricing",
         description=(
             f"CA Mode is free for {free_questions} questions a day. Individual plans come with monthly credits on a "
-            "privately hosted model and a 30-day refund; teams and organisations get their own hosted copy."
+            "hosted AI model, and a 30-day refund; teams and organisations get their own hosted copy."
         ),
         body=body,
         is_indexable=True,

@@ -118,7 +118,7 @@ class ChatRequest(BaseModel):
     chatId: str
     agentType: Literal["finance", "portfolio"] = "finance"
     # Omitted: the server default (AI_PROVIDER), so a bare request never picks a cloud provider by itself.
-    aiProvider: Literal["ollama", "openai", "groq"] | None = None
+    aiProvider: Literal["ollama", "openai", "groq", "openrouter"] | None = None
 
 
 class CreateChatRequest(BaseModel):
@@ -267,6 +267,7 @@ CHAT_FAILURE_MESSAGES: dict[str, str] = {
     "provider_unreachable": "Could not reach the AI model. It may be offline; try again in a few minutes.",
     "provider_timeout": "The AI model took too long to reply. Try again, or ask a shorter question.",
     "provider_error": "The AI model returned an error. Try again in a moment.",
+    "provider_not_configured": "The AI model is not set up on this copy of CA Mode. Ask whoever runs it to check its settings.",
     "provider_bad_response": "The AI model returned an error. Try again in a moment.",
     "empty_response": "The AI model returned no answer. Try again in a moment.",
     "context_too_small": "The AI model is not set up for answers this long. Ask whoever runs CA Mode to check its settings.",
@@ -563,6 +564,10 @@ async def local_session(request: Request):
         "backupsInApp": backups_in_app(),
         # Only when sign-up asks for a Cloudflare Turnstile check.
         **({"turnstileSiteKey": site_key} if (site_key := limits.turnstile_site_key()) else {}),
+        # The one "not investment advice" wording, shown under Portfolio Analyzer answers.
+        "adviceDisclaimer": privacy.ADVICE_DISCLAIMER,
+        # Only when STATUS_PAGE_URL is set: linked from the sign-in footer and from error messages.
+        **({"statusPageUrl": status_url} if (status_url := public_pages.status_page_url()) else {}),
     })
     if sid:
         response.set_cookie(value=sid, **cookie_options(request))
@@ -2277,6 +2282,8 @@ def _save_agent_run(
     events = getattr(outcome, "events", None)
     if not events:
         return None
+    # The provider that answered (the fallback when the answer failed over), else the one asked.
+    provider = getattr(outcome, "provider", None) or provider
     return agent_runs.save_run(
         user, chat_id=chat["id"], agent_type=body.agentType, provider=provider, question=body.message,
         events=events, verdict=getattr(outcome, "verdict", None), error=error,

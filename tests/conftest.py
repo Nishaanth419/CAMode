@@ -39,7 +39,7 @@ def isolated_database(tmp_path, monkeypatch):
     monkeypatch.setattr(users, "SCRYPT_N", 2**10)
     # Usage limits stay off (as on one computer) unless a test turns them on; tests/test_limits.py covers them.
     for name in ("DAILY_QUESTION_LIMIT", "RATE_LIMITS_ENABLED", "TRUSTED_PROXY", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY",
-                 "PRICING_CONTACT_EMAIL"):
+                 "PRICING_CONTACT_EMAIL", "STATUS_PAGE_URL"):
         monkeypatch.delenv(name, raising=False)
     limits.limiter.clear()
     monkeypatch.setenv("LOGOS_ENABLED", "false")
@@ -47,8 +47,12 @@ def isolated_database(tmp_path, monkeypatch):
     # Unlocked keys live in process memory; a key from another test's database must not carry over.
     unlock._unlocked.clear()
     # The model queue, its settings and the in-flight chat guard are process memory too.
-    for name in ("MODEL_CONCURRENCY", "OLLAMA_NUM_PARALLEL", "MODEL_QUEUE_SECONDS", "CHAT_DEADLINE_SECONDS"):
+    for name in ("MODEL_CONCURRENCY", "OLLAMA_NUM_PARALLEL", "MODEL_QUEUE_SECONDS", "CHAT_DEADLINE_SECONDS",
+                 "MODEL_CONCURRENCY_GROQ", "MODEL_CONCURRENCY_OPENAI", "MODEL_CONCURRENCY_OPENROUTER",
+                 "AI_FALLBACK_PROVIDER", "OPENROUTER_DATA_COLLECTION", "OPENROUTER_PROVIDER_ORDER"):
         monkeypatch.delenv(name, raising=False)
+    # A retried model call (model_gate) asks again at once; tests/test_model_gate.py covers the wait itself.
+    monkeypatch.setattr(model_gate, "BACKOFF_SECONDS", 0)
     model_gate.reset()
     main._chats_in_flight.clear()
     db.initialize_db()

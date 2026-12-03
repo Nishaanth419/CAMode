@@ -37,12 +37,61 @@ from .db import connect_db
 # 2026-11-13.2: the optional income-tax slab profile field (mutual fund tax estimates).
 # 2026-11-17.1: holding logos (tickers sent to logo.dev, fund ids to INDmoney, shared logo files).
 # 2026-11-17.2: Zerodha and FYERS sign in with OAuth, so their tokens are kept like Upstox's, not a session id.
-POLICY_VERSION: Final = "2026-11-17.2"
+# 2026-12-02.1: a hosted copy answers with an AI company's API (OpenRouter, with OpenAI as the backup), not a model on
+# the operator's own machine.
+# 2026-12-03.1: launch notice for the DPDP Act 2023: who the data fiduciary is, purposes, processors and cross-border
+# transfer, retention per kind of data, rights and grievance, breaches, children, server logs, backups copied to the
+# operator's computer, and that answers are not investment advice.
+POLICY_VERSION: Final = "2026-12-03.1"
+
+# Every value the owner still has to fill in carries this marker, so ``grep -rnF '[[OWNER:' app docs`` lists them all.
+# DRAFT FOR LEGAL REVIEW: nothing in this notice is legal advice; have it reviewed before a public launch.
+DATA_FIDUCIARY: Final = "[[OWNER: legal entity name]], [[OWNER: registered address]]"
+HOSTED_SITE: Final = "[[OWNER: hosted site address]]"
+GRIEVANCE_OFFICER: Final = (
+    "[[OWNER: grievance officer name]], [[OWNER: grievance email address]], [[OWNER: postal address]]"
+)
+GRIEVANCE_RESPONSE: Final = "[[OWNER: response time required by the DPDP Rules, for example within N days]]"
+BREACH_TIMELINE: Final = "[[OWNER: breach notice timeline required by the DPDP Rules]]"
+
+# The one wording for "this is not investment advice", shown in the notice (so on sign-up and /privacy), on /terms
+# and under each Portfolio Analyzer answer (``/api/session`` hands it to the browser). The model's own closing line
+# in the agent prompts is separate and is not changed here.
+ADVICE_DISCLAIMER: Final = (
+    "CA Mode is not registered with SEBI as an investment adviser or a research analyst. Its answers are general "
+    "information and education, not personalised investment advice or a recommendation to buy, sell or hold "
+    "anything."
+)
 
 StorageMode = Literal["device", "private"]
 RetentionDays = Literal[30, 90, 180, 365]
 
 NOTICE: Final = (
+    {
+        "title": "Who is responsible for your data",
+        "body": (
+            f"For the hosted copy of CA Mode at {HOSTED_SITE}, the data fiduciary under India's Digital Personal Data "
+            f"Protection Act, 2023 is {DATA_FIDUCIARY}. It decides why and how your personal data is used and is "
+            "answerable to you for it. Where you run CA Mode on your own computer, or someone else hosts a copy for "
+            "you, whoever runs that copy decides what happens to the data in it, and this notice describes what "
+            "the app itself does."
+        ),
+    },
+    {
+        "title": "Why your data is used",
+        "body": (
+            "CA Mode uses your data only to: create and secure your profile and sign you in; answer your questions; "
+            "read, value and chart the holdings you connect or upload, keep the daily snapshots and history you ask "
+            "for, and work out returns, tax estimates and goal plans from them; apply your plan, its limits and "
+            "credits, and stop abuse; keep the service running and recover it after a failure (logs and backups); "
+            "and meet a legal obligation. The kinds of data are: who you are (profile name and, with Google sign-in, "
+            "your Google account ID and email address); how you sign in (a hash of your PIN, your encrypted keys "
+            "and connection tokens); your finances (holdings, net worth, transactions from a CAS statement, goals, "
+            "decisions, optional profile details and income-tax slab); what you write (your chats); and technical "
+            "data (your cookie, request times and logs). CA Mode does not sell your data, does not show "
+            "advertising, and does not use your data to train AI models."
+        ),
+    },
     {
         "title": "What is saved, and where",
         "body": (
@@ -79,9 +128,15 @@ NOTICE: Final = (
             "locked with your PIN. The key that encrypts INDmoney and broker tokens is never copied into a backup. "
             "Because earlier copies are kept, something you delete (a chat, your history, or your whole profile) "
             "can remain in a backup until newer copies replace it: about two weeks for daily copies, and until five "
-            "newer ones are made for a copy made by hand. Backups are not part of your export."
+            "newer ones are made for a copy made by hand. Whoever runs a hosted copy may also copy its backups to a "
+            "computer of their own over a private network, twice a day, keeping the last 30 there, so something "
+            "you delete can stay in those copies for about two more weeks; they are just as locked with your PIN. "
+            "Backups are not part of your export."
         ),
     },
+    # PLACEHOLDER(batch 5, off-site backups): when Litestream or another off-site copy to Cloudflare R2 ships,
+    # add here where it is stored (bucket region), how long it keeps deleted data, and that it stays PIN-locked;
+    # add Cloudflare R2 to "Who handles your data for CA Mode" and to the retention list; bump POLICY_VERSION.
     {
         "title": "Signing in with Google",
         "body": (
@@ -111,12 +166,17 @@ NOTICE: Final = (
         "title": "Where your questions go",
         "body": (
             "To answer you, your message, recent chat history, and the profile details, goals and decisions that bear on "
-            "your question (with figures calculated from them) go to the AI model you select, "
-            "along with any INDmoney or snapshot data Portfolio Analyzer reads for that answer. With Ollama the model runs "
-            "on a computer controlled by whoever runs CA Mode (this computer, or for a hosted copy the operator's own "
-            "machine, reached over an encrypted private network) and is not sent to any AI company. With OpenAI or Groq it is sent to that "
-            "company and handled under its own data policy. Portfolio Analyzer reads from INDmoney with read-only "
-            "access and cannot trade or move money."
+            "your question (with figures calculated from them) go to the AI provider this copy of CA Mode uses, or the "
+            "one you select, along with any INDmoney or snapshot data Portfolio Analyzer reads for that answer. A hosted "
+            "copy answers with an AI company's API, not a computer of whoever runs it: OpenRouter by default, and OpenAI "
+            "when OpenRouter fails, so the same data then goes to OpenAI for that answer. OpenRouter passes it on to one "
+            "of the companies that host the model, and (unless whoever runs the copy turns this off) only to hosts "
+            "that say they do not keep or train on it. With "
+            "OpenRouter, OpenAI or Groq it is sent to that company and handled under its own data policy. Each message is first labelled (finance or not, needs your "
+            "account data or not) by the same provider. Only where whoever runs CA Mode sets it up with Ollama does the "
+            "model run on a computer they control (this computer, for a copy on your own computer), and then nothing is "
+            "sent to an AI company. Portfolio Analyzer reads from INDmoney with read-only access and cannot trade or "
+            "move money."
         ),
     },
     {
@@ -231,11 +291,100 @@ NOTICE: Final = (
         ),
     },
     {
-        "title": "Your controls",
+        "title": "Server logs",
         "body": (
-            "From your profile you can change these choices at any time, export your data, clear your saved history, "
-            "disconnect INDmoney, or delete the profile and everything stored for it. The Goals page shows the goals, "
-            "decisions and profile details the assistant can use, and lets you edit or remove them."
+            "The server writes a log of what it does: the time, the network address each request came from, the "
+            "address of each page or API request (without the part after a question mark, which can carry sign-in "
+            "codes) and its result, the profile id for some events, and error details. It does not log your chats, PIN, recovery code, tokens or "
+            "PAN, though an error message can quote part of what INDmoney, a broker or the AI provider answered. Logs stay on the server and are overwritten as they fill (at most five files of 10 MB each per "
+            "part of the app), which usually takes days to weeks. Whoever runs CA Mode can read them to fix "
+            "problems."
+        ),
+    },
+    # PLACEHOLDER(batch 5, error tracking): this copy sends no error reports to an outside service today. When Sentry
+    # (or self-hosted GlitchTip) ships, add a section here naming the service, its region, what a report holds
+    # (exception type, stack and route; never request bodies, prompts or tool results) and how long it keeps them;
+    # add it to "Who handles your data for CA Mode"; bump POLICY_VERSION.
+    # PLACEHOLDER(batch 5, answer metrics): if a per-answer metrics row is stored unsealed (time, tokens, cost, error
+    # code), describe it here: its columns, that it is not PIN-locked, who can see it and how long it is kept.
+    # PLACEHOLDER(batch 4, agent and advice evals): add any sentence batch 4 proposes about how answers are checked
+    # against the advice boundary (for example nightly evals on synthetic data, never on real profiles).
+    {
+        "title": "Who handles your data for CA Mode",
+        "body": (
+            "These companies process data for CA Mode, each only for the job named: OpenRouter and the model hosts it "
+            "chooses (by default only hosts that say they do not keep or train on what they are sent), OpenAI as the "
+            "backup, and Groq if you select it, to write answers; INDmoney and the brokers you connect, which you "
+            "already use, to read your holdings and fund logos over your own connection; logo.dev, to send stock "
+            "logos (a ticker only); Google, to sign you in where Google sign-in is used, and for the page fonts; "
+            "Plotly's CDN for the chart library; Oracle Cloud, whose servers in India host the hosted copy and its "
+            "backups; and Cloudflare, for the sign-up bot check where it is switched on, and in front of a copy "
+            "served through Cloudflare Tunnel. No error reports are sent to an outside error-tracking service."
+        ),
+    },
+    {
+        "title": "Data sent outside India",
+        "body": (
+            "The hosted copy stores your data on servers in India. To answer you, your question and the data it needs "
+            "go to OpenRouter, its model hosts, OpenAI or Groq, which are outside India, mostly in the United States. "
+            "Google, Cloudflare, logo.dev and Plotly also work from outside India. Each receives only what is "
+            "described above."
+        ),
+    },
+    {
+        "title": "How long each kind of data is kept",
+        "body": (
+            "Your profile, its settings, plan, consent records, goals, decisions, profile details and connections: "
+            "until you delete the profile (there is no automatic deletion of a profile that stops being used). "
+            "Chats: 30 days after the last message, at most 50. Answer records: the last 200, none older than "
+            "30 days. Portfolio snapshots and broker holdings history: the period you pick (30, 90, 180 or 365 days), "
+            "or less if whoever runs the copy sets a shorter limit. CAS holdings: the last 12 statements. "
+            "Investigations: the last 50. Question counts: today and yesterday. Browser sign-in sessions: 30 days "
+            "after last use (8 hours for a sign-in that never reached a profile). Page-view counts: 90 days, with "
+            "nothing about you. Backups and logs: as described above. A daily sweep deletes what has expired, even "
+            "if you never sign in again."
+        ),
+    },
+    {
+        "title": "Your rights",
+        "body": (
+            "From your profile you can change these choices at any time, and you can use your rights under the "
+            "DPDP Act yourself: to see your data, choose Export my data (a file of everything stored for your profile "
+            "except your PIN hash, keys, tokens and Google account ID); to correct it, edit your profile details, goals and decisions "
+            "on the Goals page; to erase it, clear your saved history, disconnect INDmoney or a broker, or delete "
+            "the profile and everything stored for it; to withdraw consent, delete the profile (CA Mode cannot work "
+            "without the data it needs to answer you). Anything a button cannot do, such as renaming your profile, "
+            "or naming someone (a nominee) to use these rights for you if you die or cannot act, ask the grievance "
+            "officer below."
+        ),
+    },
+    {
+        "title": "Grievance officer",
+        "body": (
+            f"Questions or complaints about your data go to {GRIEVANCE_OFFICER}. You will get a reply "
+            f"{GRIEVANCE_RESPONSE}. If you are not satisfied with the reply, you can complain to the Data Protection "
+            "Board of India."
+        ),
+    },
+    {
+        "title": "If there is a breach",
+        "body": (
+            "If your personal data is exposed, lost or changed without permission, CA Mode will tell you and the "
+            f"Data Protection Board of India {BREACH_TIMELINE}: what happened, which of your data it affects, "
+            "what has been done about it, and what you can do to protect yourself."
+        ),
+    },
+    {
+        "title": "Children",
+        "body": (
+            "CA Mode is for people aged 18 or older. Do not create a profile for anyone younger. If we learn that a "
+            "profile belongs to a child, it is deleted with everything stored for it."
+        ),
+    },
+    {
+        "title": "Not investment advice",
+        "body": ADVICE_DISCLAIMER + (
+            " Check anything important yourself, or with a SEBI-registered adviser, before you act on it."
         ),
     },
 )

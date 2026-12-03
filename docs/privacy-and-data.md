@@ -2,10 +2,76 @@
 
 [← Back to the README](../README.md)
 
+- [DPDP Act 2023: the launch notice](#dpdp-act-2023-the-launch-notice)
 - [Local data and privacy](#local-data-and-privacy)
 - [Consent and storage modes](#consent-and-storage-modes)
 - [Database reference](#database-reference)
 - [Backups](#backups)
+
+## DPDP Act 2023: the launch notice
+
+> **Draft for legal review, not legal advice.** Every value still to be filled in is marked `[[OWNER: …]]`; list them with `grep -rnF '[[OWNER:' app docs`. The open questions (SEBI, INDmoney terms, provider DPAs, Google verification, DPDP Rules dates) are in [launch-compliance.md](launch-compliance.md).
+
+Notice version `2026-12-03.1` (`app/privacy.py`) adds what India's Digital Personal Data Protection Act, 2023 asks a notice to say. Its sections, in order, are on `/privacy`; the values the owner fills in are constants at the top of `app/privacy.py` (`DATA_FIDUCIARY`, `HOSTED_SITE`, `GRIEVANCE_OFFICER`, `GRIEVANCE_RESPONSE`, `BREACH_TIMELINE`) and `GOVERNING_LAW` in `app/public_pages.py`.
+
+- **Data fiduciary**: `[[OWNER: legal entity name]]`, `[[OWNER: registered address]]`, for the hosted copy at `[[OWNER: hosted site address]]`. A copy someone runs for themselves is theirs.
+- **Purposes**: sign-in and profile security; answers; reading, valuing and charting connected or uploaded holdings, snapshots and history, returns, tax estimates and goal plans; plans, limits, credits and abuse prevention; logs and backups; legal obligations. No selling, no advertising, no training of models by CA Mode.
+- **Categories**: identity (profile name; Google account ID and email), sign-in (PIN hash, wrapped keys, tokens), finances (holdings, net worth, CAS transactions, goals, decisions, profile details, tax slab), chats, technical (cookie, request times, logs).
+
+**Processors and where they are**
+
+| Processor | Job | Data | Where |
+| --- | --- | --- | --- |
+| OpenRouter and the model hosts it picks | write answers (default) | the question, recent chat, the profile details and portfolio data the answer needs | outside India, mostly US; only hosts that say they keep no prompts unless `OPENROUTER_DATA_COLLECTION=allow` |
+| OpenAI | backup answers when OpenRouter fails | the same | outside India (US) |
+| Groq | answers, only if a profile selects it | the same | outside India (US) |
+| INDmoney, connected brokers | read holdings; fund logos | the user's own connection; fund ids | India |
+| logo.dev | stock logos | one ticker per request, the server's address | outside India |
+| Google | sign-in (`AUTH_MODE=google`); page fonts | account ID, email, name; the browser's IP for fonts | outside India |
+| Plotly CDN (`cdn.plot.ly`) | chart library | the browser's IP | outside India |
+| Oracle Cloud Infrastructure | hosting the server, database and on-server backups | everything stored | India (`[[OWNER: confirm region, for example Hyderabad]]`) |
+| Cloudflare | Turnstile on sign-up where enabled; Tunnel and Access where used | IP and browser details; with Tunnel, all traffic | global |
+| Cloudflare R2 | **not in code yet**: off-site backups planned in batch 5 | — | `[[OWNER: bucket region]]` |
+| Error tracking (Sentry or GlitchTip) | **not in code yet**: batch 5 | — | `[[OWNER: service and region]]` |
+
+> **Placeholders for parallel batches.** Batch 5 (off-site backups to R2, Sentry error reports, an unsealed per-answer metrics row) and batch 4 (agent and advice evals) add their notice sentences at the `PLACEHOLDER(batch 5, …)` / `PLACEHOLDER(batch 4, …)` comments in `app/privacy.py`, fill the two "not in code yet" rows above, and bump `POLICY_VERSION`.
+
+**Retention, from the code**
+
+| Data | Kept | Where in the code |
+| --- | --- | --- |
+| Profile, settings, plan, consents, goals, decisions, profile details, connections | until the profile is deleted (no automatic deletion of unused profiles) | `users.delete_user()` |
+| Chats | 30 days after the last message, at most 50 | `chats.CHAT_TTL_MS`, `MAX_CHATS_PER_USER` |
+| Answer records | newest 200, none older than 30 days | `agent_runs.KEEP_RUNS` |
+| Portfolio snapshots, broker holdings history | the profile's choice (30, 90, 180, 365 days), capped by `SNAPSHOT_RETENTION_DAYS` | `snapshots.prune_snapshots()` |
+| CAS holdings | newest 12 statements | `cas.KEEP_STATEMENTS` |
+| Investigations | newest 50 | `investigations.KEEP_INVESTIGATIONS` |
+| Question counts | today and yesterday | `limits` |
+| Browser sessions | 30 days idle; 8 hours for rows bound to no profile | `users.SESSION_MAX_AGE_SECONDS`, `housekeeping.UNBOUND_SESSION_SECONDS` |
+| Page-view counts | 90 days, not linked to anyone | `page_views.RETENTION_DAYS` |
+| Server backups | newest 14 daily and 5 manual copies | `backup.BACKUP_KEEP`, `BACKUP_MANUAL_KEEP` |
+| Backups copied to the operator's Mac | newest 30, pulled twice a day (about two weeks) | `deploy/pull-backups.sh` |
+| Server logs | until rotated: five 10 MB files per container | `deploy/docker-compose.yml` `x-logging` |
+| Logos | until the server's data is removed; shared, not personal | `logos` |
+
+`tests/test_privacy.py` pins the chat, answer record, CAS, investigation, session, page-view, Mac backup pull and log rotation figures to the code (`test_notice_covers_backups_cloudflare_and_credits` pins the server backup counts), so changing one fails CI until the notice is updated and `POLICY_VERSION` bumped. The question-count window and logos are not pinned.
+
+**Rights, mapped to features**
+
+| Right (DPDP Act) | How |
+| --- | --- |
+| Access (s. 11) | **Export my data** (`POST /api/users/me/export`): everything except the PIN hash, keys, tokens and Google account ID |
+| Correction (s. 12) | the Goals page edits profile details, goals and decisions; the profile name cannot be changed in the app, so the grievance officer handles it |
+| Erasure (s. 12) | **Clear saved chats and snapshots**, INDmoney or broker **Disconnect**, **Delete this profile** (`DELETE /api/users/me`); backups keep deleted data until they roll over |
+| Withdraw consent (s. 6) | delete the profile; private mode stops saving history |
+| Grievance (s. 13) | the grievance officer, `[[OWNER: grievance officer name, email, postal address]]`, reply `[[OWNER: response time per the DPDP Rules]]`, then the Data Protection Board of India |
+| Nominate (s. 14) | no in-app feature; by request to the grievance officer |
+
+**Breaches**: the notice commits to telling affected users and the Data Protection Board `[[OWNER: breach notice timeline per the DPDP Rules]]`. There is no breach runbook in the repository yet (see the memo).
+
+**Children**: the notice says CA Mode is for people aged 18 or older, and the consent checkbox now says "I am 18 or older". There is no other age check.
+
+**Not investment advice**: `privacy.ADVICE_DISCLAIMER` is the one wording. It is the last notice section, part of the terms, and shown under every Portfolio Analyzer answer (`/api/session` hands it to the browser). The model's own closing line in the agent prompts is separate.
 
 ## Local data and privacy
 
@@ -58,7 +124,7 @@ Each profile must accept the privacy notice before it can chat, connect INDmoney
 
 Under **Your data and privacy** in the profile dialog you can change these choices, read the notice, **Export my data** (a JSON file of your profile details, goals, decisions, consent history, chats, snapshots, and the email address you sign in with, without your PIN hash or tokens; confirmed with your PIN), or **Clear saved chats and snapshots** while keeping the profile and INDmoney connection. Clearing history and changing these choices need the PIN to have been entered in this browser session, because private mode and a shorter retention delete saved history.
 
-In both modes, your messages, recent chat history, the profile details, goals and decisions relevant to the question (with figures calculated from them), and any INDmoney data Portfolio Analyzer reads go to the AI model you select: they stay on this computer with the local model and are sent to OpenAI or Groq if you pick one of those.
+In both modes, your messages, recent chat history, the profile details, goals and decisions relevant to the question (with figures calculated from them), and any INDmoney data Portfolio Analyzer reads go to the AI model you select: they stay on this computer with the local model and are sent to OpenRouter, OpenAI or Groq if you pick one of those. A hosted copy answers with OpenRouter by default (which passes the request only to model hosts that say they do not keep or train on prompts) and with OpenAI when OpenRouter fails; it does not run the model on the operator's own machine.
 
 ## Database reference
 

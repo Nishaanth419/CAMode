@@ -28,14 +28,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=81" />
+  <link rel="stylesheet" href="/css/app.css?v=82" />
   <script src="/js/boot.js?v=2"></script>
   <script src="https://cdn.plot.ly/plotly-4.1.1.min.js" integrity="sha384-AFNp2MtSm5/oZbEs/J19F/Ah57MEiVsoed8nE3fq2Wnccdl1u/EkyJ9XKKU8rt7+" crossorigin="anonymous" charset="utf-8" defer></script>
   <script src="/js/demo.js?v=6" defer></script>
   <script src="/js/finance.js?v=19" defer></script>
-  <script src="/js/trace.js?v=18" defer></script>
+  <script src="/js/trace.js?v=19" defer></script>
   <script src="/js/ui.js?v=15" defer></script>
-  <script src="/js/app.js?v=62" defer></script>
+  <script src="/js/app.js?v=63" defer></script>
   <script src="/js/pages.js?v=48" defer></script>
   <script src="/js/shell.js?v=7" defer></script>
   <script src="/js/rail.js?v=13" defer></script>
@@ -657,7 +657,7 @@
           <select id="consent-retention"><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365" selected>1 year</option></select>
         </label>
         <label class="consent-check"><input id="consent-ack" type="checkbox" required />
-          <span>I have read how CA Mode stores and shares my data, and I agree.</span></label>
+          <span>I am 18 or older, I have read how CA Mode stores and shares my data and that its answers are not investment advice, and I agree.</span></label>
         <div class="gate-actions">
           <button id="consent-sign-out" class="gate-secondary" type="button">Sign out</button>
           <button class="rail-button" type="submit">Accept and continue</button>
@@ -666,7 +666,7 @@
 
       <p id="gate-error" class="gate-error" role="alert" hidden></p>
       <p id="gate-note" class="gate-note">Your PIN encrypts your saved history, so choose one other people can't guess. It is not a substitute for a device password.</p>
-      <p class="gate-legal"><a href="/pricing" target="_blank" rel="noopener">Pricing</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+      <p class="gate-legal"><a href="/pricing" target="_blank" rel="noopener">Pricing</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a><span data-status-link hidden> · <a href="#" target="_blank" rel="noopener">Service status</a></span></p>
     </section>
   </div>
 

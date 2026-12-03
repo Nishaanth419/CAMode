@@ -132,7 +132,7 @@ def test_readyz_is_503_when_the_database_fails(client, monkeypatch):
     assert ready.json()["checks"] == {"database": "failed (OperationalError)", "model": "ok"}
 
 
-def test_provider_endpoint_exposes_ollama_openai_and_groq(client, monkeypatch):
+def test_provider_endpoint_exposes_every_provider(client, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
     monkeypatch.setenv("GROQ_API_KEY", "groq-test")
     monkeypatch.setenv("AI_PROVIDER", "groq")
@@ -140,7 +140,7 @@ def test_provider_endpoint_exposes_ollama_openai_and_groq(client, monkeypatch):
     response = client.get("/api/providers")
 
     assert response.status_code == 200
-    assert [provider["id"] for provider in response.json()["providers"]] == ["ollama", "openai", "groq"]
+    assert [provider["id"] for provider in response.json()["providers"]] == ["ollama", "openai", "groq", "openrouter"]
     assert response.json()["defaultProvider"] == "groq"
     assert response.headers["cache-control"] == "no-store"
 
@@ -151,6 +151,7 @@ def test_anonymous_session_visit_stores_nothing_and_sets_no_cookie(client):
     assert response.json() == {
         "connected": False, "user": None, "locked": False, "consentRequired": False, "storageMode": None,
         "usage": None, "profiles": [], "authMode": "local", "account": None, "backupsInApp": True,
+        "adviceDisclaimer": privacy.ADVICE_DISCLAIMER,
     }
     assert "set-cookie" not in response.headers
     with main.connect_db() as connection:

@@ -126,6 +126,10 @@ let signInError = (() => {
 // Cloudflare Turnstile on sign-up: the site key from /api/session (null when off), the widget and its script.
 let turnstileSiteKey = null;
 let turnstileWidget = null;
+// From /api/session: the one "not investment advice" wording (shown under Portfolio Analyzer answers), and the
+// public status page (STATUS_PAGE_URL; null hides every link to it).
+let adviceDisclaimer = '';
+let statusPageUrl = null;
 let turnstileScript = null;
 let selectedAgent = localStorage.getItem('ca-mode-agent') || 'finance';
 let selectedProvider = localStorage.getItem('ca-mode-provider') || 'openai';
@@ -300,7 +304,22 @@ agentNavItems.forEach((item) => item.addEventListener('click', () => {
 setAgent(selectedAgent);
 
 function showError(error) {
-  addMessage('assistant', '<span style="color:var(--error)">' + escHtml(errorText(error)) + '</span>');
+  addMessage('assistant', '<span style="color:var(--error)">' + escHtml(errorText(error)) + '</span>' + statusLinkHtml());
+}
+
+// " Check the service status." after an error, when this copy has a status page.
+function statusLinkHtml() {
+  return statusPageUrl
+    ? ` <a href="${escHtml(statusPageUrl)}" target="_blank" rel="noopener">Check the service status</a>.`
+    : '';
+}
+
+function renderStatusLinks() {
+  document.querySelectorAll('[data-status-link]').forEach((holder) => {
+    holder.hidden = !statusPageUrl;
+    const link = holder.querySelector('a');
+    if (link && statusPageUrl) link.href = statusPageUrl;
+  });
 }
 
 /* ── Status helpers ─────────────────────────────────────────────────── */
@@ -518,6 +537,9 @@ async function loadChats() {
     sessionAccount = session.account || null;
     backupsInApp = session.backupsInApp !== false;
     turnstileSiteKey = session.turnstileSiteKey || null;
+    adviceDisclaimer = session.adviceDisclaimer || '';
+    statusPageUrl = /^https?:\/\//.test(session.statusPageUrl || '') ? session.statusPageUrl : null;
+    renderStatusLinks();
     renderAccount();
     if (!currentUser) {
       chats = [];
@@ -1817,6 +1839,7 @@ function addMessage(role, content, trace = [], runId = null, { answer = false } 
     div.innerHTML = `      <div class="message-main">
         <p class="message-meta">${escHtml(answerMeta(trace))}</p>
         <div class="message-body">${content}</div>
+        ${answer && selectedAgent === 'portfolio' && adviceDisclaimer ? `<p class="answer-disclaimer">${escHtml(adviceDisclaimer)}</p>` : ''}
         ${renderChatTrace(trace, { runId })}
       </div>`;
   }
@@ -1985,7 +2008,7 @@ async function handleChatFailure(status, err, trace, createdChatId) {
     const fallback = err.chatDeadline ? 'That took too long to answer. Try again, or ask a shorter question.'
       : 'The assistant is busy right now. Try again in a moment.';
     const retry = !err.chatDeadline && wait > 0 && !/\d+ seconds/.test(err.error || '') ? ` Try again in about ${wait} seconds.` : '';
-    addMessage('assistant', `<p>${escHtml(err.error || fallback)}${escHtml(retry)}</p>`);
+    addMessage('assistant', `<p>${escHtml(err.error || fallback)}${escHtml(retry)}${statusLinkHtml()}</p>`);
     setStatus('online', err.modelBusy ? 'Assistant busy' : err.chatInFlight ? 'Still answering' : 'Took too long');
     if (createdChatId) await discardEmptyChat(createdChatId);
     return true;
@@ -2105,7 +2128,7 @@ async function sendMessage(text) {
     dropDraft();
     removeTypingIndicator();
     addMessage('assistant',
-      `<span style="color:var(--error)">⚠ ${escHtml(errorText(err))}</span>${err.connectLink || ''}`,
+      `<span style="color:var(--error)">⚠ ${escHtml(errorText(err))}</span>${err.connectLink || statusLinkHtml()}`,
       err.trace || [], err.runId,
     );
     setStatus('error', 'Request failed');

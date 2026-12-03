@@ -104,8 +104,13 @@ def test_terms_page_is_public_plain_and_linked_from_privacy_and_pricing(client, 
     assert "<title>Terms of use · CA Mode</title>" in page
     assert 'name="robots"' not in page
     assert '/css/public.css' in page
-    assert "not investment, tax or legal advice" in page
-    assert "cannot place or change orders or move money" in page
+    assert escape(privacy.ADVICE_DISCLAIMER) in page
+    assert "not tax or legal advice" in page
+    assert "cannot place, change or cancel orders" in page and "move money" in page
+    assert "without a service level agreement" in page
+    assert "18 or older" in page
+    assert escape(public_pages.GOVERNING_LAW) in page
+    assert "Ending your use" in page
     assert 'href="/privacy"' in page and 'href="/pricing"' in page
     assert "whoever runs this copy of CA Mode" in page
     assert f'datetime="{public_pages.TERMS_UPDATED.isoformat()}"' in page
@@ -211,3 +216,53 @@ def test_public_pages_load_geist_and_the_new_theme_colours(client, path):
     assert "/css/public.css?v=5" in html
     assert "#0a1a15" not in html
     assert "#f4f7f5" not in html
+
+
+STATUS_PAGES = ("/privacy", "/terms", "/pricing", "/does-not-exist")
+
+
+def test_status_page_link_is_hidden_until_configured(client):
+    for path in STATUS_PAGES:
+        assert "Service status" not in client.get(path).text
+    assert "statusPageUrl" not in client.get("/api/session").json()
+
+
+def test_status_page_link_shows_on_public_pages_and_in_the_session(client, monkeypatch):
+    monkeypatch.setenv("STATUS_PAGE_URL", "https://status.example.com/ca-mode")
+
+    for path in STATUS_PAGES:
+        assert '<a class="public-link" href="https://status.example.com/ca-mode" rel="noopener">Service status</a>' in client.get(path).text
+    assert 'href="https://status.example.com/ca-mode" rel="noopener">status page</a>' in client.get("/terms").text
+    assert client.get("/api/session").json()["statusPageUrl"] == "https://status.example.com/ca-mode"
+
+
+@pytest.mark.parametrize("value", ["javascript:alert(1)", "status.example.com", 'https://x.example/"><script>', "  "])
+def test_status_page_url_must_be_a_plain_http_address(client, monkeypatch, value):
+    monkeypatch.setenv("STATUS_PAGE_URL", value)
+
+    assert public_pages.status_page_url() is None
+    assert "Service status" not in client.get("/privacy").text
+    assert "statusPageUrl" not in client.get("/api/session").json()
+
+
+def test_session_hands_the_browser_the_one_advice_disclaimer(client):
+    assert client.get("/api/session").json()["adviceDisclaimer"] == privacy.ADVICE_DISCLAIMER
+
+
+def test_advice_disclaimer_names_sebi_and_is_in_the_notice_terms_and_sign_up():
+    text = privacy.ADVICE_DISCLAIMER
+    assert "not registered with SEBI as an investment adviser or a research analyst" in text
+    assert "general information and education, not personalised investment advice" in text
+    sections = {item["title"]: item["body"] for item in privacy.NOTICE}
+    assert sections["Not investment advice"].startswith(text)
+    shell = (public_pages.PUBLIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert "I am 18 or older" in shell and "not investment advice" in shell
+    # The browser shows the wording it gets from /api/session under Portfolio Analyzer answers.
+    app_js = (public_pages.PUBLIC_DIR / "js" / "app.js").read_text(encoding="utf-8")
+    assert "answer-disclaimer" in app_js and "session.adviceDisclaimer" in app_js
+
+
+def test_privacy_page_no_longer_says_it_only_runs_on_this_computer(client):
+    html = client.get("/privacy").text
+    assert "Digital Personal Data Protection Act" in html
+    assert "runs on the computer it is installed on" not in html

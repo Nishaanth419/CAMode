@@ -70,11 +70,11 @@ PLANS: Final[dict[PlanId, Plan]] = {
         name="Individual",
         price="₹599",
         period="per month, excluding GST",
-        summary="For one person. Answers come from a privately hosted language model, and each month comes with its own credits.",
+        summary="For one person. Answers come by default from model hosts that say they keep no prompts, with OpenAI as a backup, and each month comes with its own credits.",
         features=(
             "{monthly_credits} credits a month (1 credit = 1,000 tokens), renewed on the day your plan started",
             "Top up any time once your monthly credits are used",
-            "Answers from a privately hosted LLM, not a shared cloud AI service",
+            "Answers by default from model hosts that say they keep no prompts, with OpenAI as a backup",
             "Easy access: sign in and ask, no AI keys to buy or manage",
             "Connect any number of brokers",
             "Everything in Free",

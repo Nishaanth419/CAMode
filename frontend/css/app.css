@@ -624,6 +624,8 @@ html.sidebar-closed #sidebar .account-trigger { gap: 0; }
 .message.assistant { display: block; }
 .message-main { display: flex; min-width: 0; flex-direction: column; gap: 16px; }
 .message-meta { color: var(--text-muted); font-size: 12px; line-height: 16px; }
+/* The fixed "not investment advice" line under Portfolio Analyzer answers (privacy.ADVICE_DISCLAIMER). */
+.answer-disclaimer { max-width: 65ch; margin: 0; color: var(--text-muted); font-size: 12px; line-height: 16px; }
 
 .message-body {
   min-width: 0;
