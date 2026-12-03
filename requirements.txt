@@ -8,3 +8,5 @@ cryptography==50.0.2
 PyNaCl==1.6.2
 casparser==1.4.1
 langgraph==1.2.17
+# Error reports, only when SENTRY_DSN is set (app/error_reports.py scrubs every event).
+sentry-sdk==2.75.0

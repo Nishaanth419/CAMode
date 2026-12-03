@@ -1,0 +1,25 @@
+# Litestream 0.5 (docker-compose.litestream.yml): stream the app's SQLite database to Cloudflare R2.
+# Only the database is replicated. The master key lives in ${CA_MODE_HOME}/key, which the sidecar never mounts:
+# a replica (like a backup) holds encrypted tokens and PIN-sealed history, unreadable without that key.
+# ${...} values come from deploy/.env through the Compose file; the access keys are read from
+# LITESTREAM_ACCESS_KEY_ID / LITESTREAM_SECRET_ACCESS_KEY in the environment, so they never sit in this file.
+# Restore drill and owner steps: docs/hosting.md, "Continuous replication (Litestream)".
+dbs:
+  - path: /data/codemode.sqlite3
+    # The app opens connections with a 30 s busy timeout (app/db.py); Litestream waits up to 5 s for its
+    # checkpoint lock instead of the default 1 s.
+    busy-timeout: 5s
+    replica:
+      type: s3
+      bucket: ${LITESTREAM_BUCKET}
+      path: ${LITESTREAM_PATH}
+      # https://<account id>.r2.cloudflarestorage.com (or a test S3 server's address for the drill).
+      endpoint: ${LITESTREAM_ENDPOINT}
+      region: ${LITESTREAM_REGION}
+      # Changes reach R2 within about 10 s; fewer PUTs keeps a quiet copy well inside R2's free operations.
+      sync-interval: 10s
+
+# A full snapshot each day, kept for 7 days: any point in the last week can be restored.
+snapshot:
+  interval: 24h
+  retention: 168h

@@ -44,6 +44,8 @@ if __name__ == "__main__":
 
     os.environ.setdefault("APP_MASTER_KEY", Fernet.generate_key().decode())
     os.environ.setdefault("REQUEST_ROUTER", "keywords")
+    # Measure the provider asked for: a fallback provider (AI_FALLBACK_PROVIDER) would hide its failures.
+    os.environ["AI_FALLBACK_PROVIDER"] = ""
 
 import argparse  # noqa: E402
 import asyncio  # noqa: E402

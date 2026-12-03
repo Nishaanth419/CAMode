@@ -321,6 +321,60 @@
     );
   }
 
+  // Answer metrics (answer_metrics.py): the server counts and prices; this only formats. Missing shows as a dash.
+  function percent(rate) {
+    return rate === null || rate === undefined ? '—' : `${(rate * 100).toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`;
+  }
+
+  function seconds(ms) {
+    return ms === null || ms === undefined ? '—' : `${(ms / 1000).toLocaleString('en-IN', { maximumFractionDigits: 1 })} s`;
+  }
+
+  function usd(value) {
+    if (value === null || value === undefined) return '—';
+    const amount = Number(value);
+    const digits = amount > 0 && amount < 1 ? 4 : 2;
+    return `$${amount.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  }
+
+  function providerLine(provider) {
+    const answers = `${number(provider.answers)} answered${provider.failed ? ` · ${number(provider.failed)} failed` : ''}`;
+    const failovers = provider.failedOver ? ` · ${number(provider.failedOver)} after a failover` : '';
+    const tokens = provider.tokensPerAnswer === null ? 'tokens not reported' : `${number(provider.tokensPerAnswer)} tokens`;
+    const cost = provider.priced ? `${usd(provider.costPerAnswerUsd)} an answer` : 'no price set';
+    return `${answers}${failovers} · ${tokens} · ${cost}`;
+  }
+
+  function renderAnswers(overview) {
+    const answers = overview.answers;
+    if (!answers) return null;
+    const { days, durationMs } = answers;
+    const list = (entries, empty) => (entries.length
+      ? el('ul', { class: 'admin-views' }, entries.map(([label, value]) => el('li', {}, el('span', {}, label), el('strong', {}, value))))
+      : el('p', { class: 'admin-muted' }, empty));
+    return el('section', {},
+      el('h2', {}, `Answers, last ${days} days`),
+      el('p', { class: 'admin-muted' }, answers.enabled === false
+        ? 'Not recorded: set ANSWER_METRICS_ENABLED=true in app.env once the privacy notice describes these counts.'
+        : 'Anonymous counts kept by the server for profiles that save history; private mode is never counted.'),
+      el('div', { class: 'admin-tiles' },
+        tile('Answers', number(answers.answers), `${number(answers.failed)} failed`),
+        tile('Failure rate', percent(answers.failureRate)),
+        tile('Answer time p50', seconds(durationMs.p50), `p95 ${seconds(durationMs.p95)}`),
+        tile('Failovers', number(answers.failovers), 'Answered by the backup provider'),
+        tile('Estimated cost', usd(answers.estimatedCostUsd), 'From PRICE_* settings, failed attempts included'),
+      ),
+      el('div', { class: 'admin-columns' },
+        el('section', {}, el('h2', {}, 'Per day'),
+          list(answers.perDay.map((day) => [day.day, `${number(day.answers)} answered · ${number(day.failed)} failed`]), 'No answers yet.')),
+        el('section', {}, el('h2', {}, 'Failures by error code'),
+          list(answers.failuresByCode.map((row) => [row.code, `${number(row.count)} (${percent(row.rate)})`]), 'No failures.')),
+        el('section', {}, el('h2', {}, 'By provider'),
+          list(answers.providers.map((provider) => [provider.provider, providerLine(provider)]), 'No answers yet.')),
+      ),
+    );
+  }
+
   function renderOverview() {
     const { overview, admin } = state;
     render(
@@ -330,6 +384,7 @@
       ),
       state.message ? el('p', { class: 'admin-message', role: 'status' }, state.message) : null,
       renderTotals(overview),
+      renderAnswers(overview),
       renderProfiles(overview),
       el('div', { class: 'admin-columns' }, renderBackups(overview), renderPageViews(overview)),
     );
@@ -363,6 +418,6 @@
     }
   }
 
-  if (typeof module === 'object' && module.exports) module.exports = { ADMIN_CONFIRMS, adminConfirmCopy, confirmResult, askAdmin };
+  if (typeof module === 'object' && module.exports) module.exports = { ADMIN_CONFIRMS, adminConfirmCopy, confirmResult, askAdmin, percent, seconds, usd, providerLine };
   if (typeof document !== 'undefined') start();
 })();

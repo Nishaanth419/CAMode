@@ -1,0 +1,10 @@
+[Unit]
+Description=Alert on CA Mode failure rates in the app's log
+After=docker.service
+OnFailure=ca-mode-alert@%n.service
+
+[Service]
+Type=oneshot
+# CA_MODE_ALERT_URL and the optional CA_MODE_ALERT_* settings come from the deploy folder's .env.
+EnvironmentFile=-/srv/ca-mode/app/.env
+ExecStart=/usr/bin/python3 /usr/local/bin/ca-mode-log-alerts

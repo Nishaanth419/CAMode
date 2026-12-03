@@ -1,0 +1,10 @@
+[Unit]
+Description=Copy CA Mode's verified daily backups to Cloudflare R2
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=ca-mode-alert@%n.service
+
+[Service]
+Type=oneshot
+# offsite-backups.sh works in CA_MODE_DEPLOY_DIR (default /srv/ca-mode/app) and reads the R2 keys from its .env.
+ExecStart=/usr/local/bin/ca-mode-offsite
