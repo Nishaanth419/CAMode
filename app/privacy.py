@@ -44,7 +44,7 @@ from .db import connect_db
 # operator's computer, and that answers are not investment advice.
 POLICY_VERSION: Final = "2026-12-03.1"
 
-# Every value the owner still has to fill in carries this marker, so ``grep -rn "[[OWNER:"`` lists them all.
+# Every value the owner still has to fill in carries this marker, so ``grep -rnF '[[OWNER:' app docs`` lists them all.
 # DRAFT FOR LEGAL REVIEW: nothing in this notice is legal advice; have it reviewed before a public launch.
 DATA_FIDUCIARY: Final = "[[OWNER: legal entity name]], [[OWNER: registered address]]"
 HOSTED_SITE: Final = "[[OWNER: hosted site address]]"

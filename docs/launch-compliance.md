@@ -7,7 +7,7 @@
 Status on 3 December 2026: CA Mode is moving from a team pilot to public users, hosted on Oracle Cloud Free in India, with answers from OpenRouter (hosts that keep no prompts) and OpenAI as the backup. The launch copy (notice version `2026-12-03.1`, terms dated 3 December 2026) is drafted with `[[OWNER: …]]` placeholders. List them with:
 
 ```bash
-grep -rn "\[\[OWNER:" app docs
+grep -rnF '[[OWNER:' app docs
 ```
 
 Each item below has a checkbox, an owner and a due date to fill in.
@@ -123,7 +123,7 @@ Ask each provider:
 
 ## 6. Other launch copy to finish
 
-- [ ] **Fill in the remaining placeholders**: run `grep -rn "\[\[OWNER:" app docs` and fill every value.
+- [ ] **Fill in the remaining placeholders**: run `grep -rnF '[[OWNER:' app docs` and fill every value.
   Owner: `[[OWNER: name]]`
 - [ ] **Set up a status page** (for example a free hosted uptime page) and set `STATUS_PAGE_URL` on the server.
   Owner: `[[OWNER: name]]`

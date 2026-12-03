@@ -426,6 +426,15 @@ def test_notice_names_the_backups_pulled_to_the_operators_computer():
     assert "twice a day, keeping the last 30" in backups
 
 
+def test_notice_log_rotation_matches_the_compose_files():
+    root = Path(__file__).resolve().parent.parent
+    logs = _sections()["Server logs"]
+    assert "at most five files of 10 MB each" in logs
+    for compose in ("deploy/docker-compose.yml", "docker-compose.yml"):
+        text = (root / compose).read_text(encoding="utf-8")
+        assert 'max-size: "10m"' in text and 'max-file: "5"' in text, compose
+
+
 def test_notice_covers_the_dpdp_sections_with_owner_placeholders():
     sections = _sections()
     for title in ("Who is responsible for your data", "Why your data is used", "Who handles your data for CA Mode",

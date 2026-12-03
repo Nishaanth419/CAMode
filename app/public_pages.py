@@ -27,7 +27,7 @@ TERMS_PATH: Final = "/terms"
 INDEXABLE_PATHS: Final = (PRIVACY_PATH, TERMS_PATH, PRICING_PATH)
 # Change with the wording of ``terms_page()``.
 TERMS_UPDATED: Final = date(2026, 12, 3)
-# Governing law and courts for the terms; the owner fills this in after legal review (``grep -rn "[[OWNER:"``).
+# Governing law and courts for the terms; the owner fills this in after legal review (``grep -rnF '[[OWNER:' app docs``).
 GOVERNING_LAW: Final = "[[OWNER: governing law and courts, for example the laws of India and the courts at a named city]]"
 _HTTP_URL: Final = re.compile(r"^https?://[^\s\"'<>]+$")
 ORIGIN_PLACEHOLDER: Final = "{{origin}}"
@@ -305,7 +305,7 @@ def pricing_page() -> str:
 {cards}    </div>
     <section>
       <h2>Why a team costs more than one person</h2>
-      <p>Individual plans share one copy of CA Mode whose answers come from AI models run by hosts that say they keep no prompts, and each
+      <p>Individual plans share one copy of CA Mode whose answers come by default from model hosts that say they keep no prompts (with OpenAI as a backup), and each
         month comes with its own credits. A team or organisation gets its own hosted copy: a server, its
         own database and a model sized for more people, which we set up, back up and keep running. That hosting is what
         raises the price, so it depends on how many members you have and how much they ask.</p>
@@ -341,7 +341,7 @@ def pricing_page() -> str:
         title="Pricing",
         description=(
             f"CA Mode is free for {free_questions} questions a day. Individual plans come with monthly credits on a "
-            "model whose hosts keep no prompts, and a 30-day refund; teams and organisations get their own hosted copy."
+            "hosted AI model, and a 30-day refund; teams and organisations get their own hosted copy."
         ),
         body=body,
         is_indexable=True,

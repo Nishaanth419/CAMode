@@ -130,7 +130,8 @@ def test_pricing_page_lists_every_plan(client):
         assert escape(plan.price) in html
     assert "₹599" in html
     assert "excluding GST" in html
-    assert "keep no prompts" in html
+    assert "by default from model hosts that say they keep no prompts" in html
+    assert "OpenAI as a backup" in html
     assert "privately hosted" not in html
     assert "Refund policy" in html
     assert "Ask within 30 days of paying" in html

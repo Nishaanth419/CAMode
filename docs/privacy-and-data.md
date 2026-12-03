@@ -10,7 +10,7 @@
 
 ## DPDP Act 2023: the launch notice
 
-> **Draft for legal review, not legal advice.** Every value still to be filled in is marked `[[OWNER: …]]`; list them with `grep -rn "\[\[OWNER:" app docs`. The open questions (SEBI, INDmoney terms, provider DPAs, Google verification, DPDP Rules dates) are in [launch-compliance.md](launch-compliance.md).
+> **Draft for legal review, not legal advice.** Every value still to be filled in is marked `[[OWNER: …]]`; list them with `grep -rnF '[[OWNER:' app docs`. The open questions (SEBI, INDmoney terms, provider DPAs, Google verification, DPDP Rules dates) are in [launch-compliance.md](launch-compliance.md).
 
 Notice version `2026-12-03.1` (`app/privacy.py`) adds what India's Digital Personal Data Protection Act, 2023 asks a notice to say. Its sections, in order, are on `/privacy`; the values the owner fills in are constants at the top of `app/privacy.py` (`DATA_FIDUCIARY`, `HOSTED_SITE`, `GRIEVANCE_OFFICER`, `GRIEVANCE_RESPONSE`, `BREACH_TIMELINE`) and `GOVERNING_LAW` in `app/public_pages.py`.
 
@@ -54,7 +54,7 @@ Notice version `2026-12-03.1` (`app/privacy.py`) adds what India's Digital Perso
 | Server logs | until rotated: five 10 MB files per container | `deploy/docker-compose.yml` `x-logging` |
 | Logos | until the server's data is removed; shared, not personal | `logos` |
 
-`tests/test_privacy.py` pins each of these numbers to its constant, so changing one fails CI until the notice is updated and `POLICY_VERSION` bumped.
+`tests/test_privacy.py` pins the chat, answer record, CAS, investigation, session, page-view, Mac backup pull and log rotation figures to the code (`test_notice_covers_backups_cloudflare_and_credits` pins the server backup counts), so changing one fails CI until the notice is updated and `POLICY_VERSION` bumped. The question-count window and logos are not pinned.
 
 **Rights, mapped to features**
 
