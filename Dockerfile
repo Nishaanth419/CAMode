@@ -23,6 +23,12 @@ COPY frontend ./frontend
 # Operator commands (python -m scripts.plans / backup / page_views) run inside the container.
 COPY scripts ./scripts
 
+# The commit this image was built from, served as /revision.txt, so the smoke test (scripts/smoke.py) can wait
+# until a server runs the image it is meant to check. The "Publish image" workflow and the e2e job pass it.
+# Not part of index.html or the service worker's shell, so no cache-buster changes with it.
+ARG REVISION=unknown
+RUN printf '%s\n' "$REVISION" > frontend/revision.txt
+
 # Numeric so a runtime (Kubernetes runAsNonRoot, docker --user checks) can tell it is not root.
 USER 10001:10001
 
