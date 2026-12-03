@@ -564,6 +564,10 @@ async def local_session(request: Request):
         "backupsInApp": backups_in_app(),
         # Only when sign-up asks for a Cloudflare Turnstile check.
         **({"turnstileSiteKey": site_key} if (site_key := limits.turnstile_site_key()) else {}),
+        # The one "not investment advice" wording, shown under Portfolio Analyzer answers.
+        "adviceDisclaimer": privacy.ADVICE_DISCLAIMER,
+        # Only when STATUS_PAGE_URL is set: linked from the sign-in footer and from error messages.
+        **({"statusPageUrl": status_url} if (status_url := public_pages.status_page_url()) else {}),
     })
     if sid:
         response.set_cookie(value=sid, **cookie_options(request))

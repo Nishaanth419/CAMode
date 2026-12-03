@@ -39,7 +39,7 @@ def isolated_database(tmp_path, monkeypatch):
     monkeypatch.setattr(users, "SCRYPT_N", 2**10)
     # Usage limits stay off (as on one computer) unless a test turns them on; tests/test_limits.py covers them.
     for name in ("DAILY_QUESTION_LIMIT", "RATE_LIMITS_ENABLED", "TRUSTED_PROXY", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY",
-                 "PRICING_CONTACT_EMAIL"):
+                 "PRICING_CONTACT_EMAIL", "STATUS_PAGE_URL"):
         monkeypatch.delenv(name, raising=False)
     limits.limiter.clear()
     monkeypatch.setenv("LOGOS_ENABLED", "false")

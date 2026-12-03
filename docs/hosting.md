@@ -280,4 +280,6 @@ For the release that moved answers to an API provider (OpenRouter, with OpenAI a
 4. Every profile is asked to accept the updated privacy notice once (it now says a hosted copy sends questions to OpenRouter, and to OpenAI when OpenRouter fails); scheduled snapshots pause until each profile accepts.
 5. The Mac and Tailscale are no longer in the request path: Ollama on the Mac can be stopped, and `tailscale serve` turned off, unless `deploy/pull-backups.sh` still uses Tailscale to reach the server.
 
+For the release that added the launch privacy notice, terms and status page link, optionally add `STATUS_PAGE_URL=<https address of your status page>` to `deploy/app.env` (see `app.env.example`), then `docker compose up -d`; without it no status links are shown. Every profile is asked to accept the updated privacy notice once, and confirms on that screen that they are 18 or older.
+
 For the release that added holding logos, optionally put `LOGO_DEV_TOKEN=<your logo.dev publishable key>` on the server (without it stocks show letters; fund logos need no key), then `docker compose up -d`. The app reads it from `deploy/app.env`, the file Compose passes to the app container (`deploy/.env` only feeds Compose itself, so a key placed there never reaches the app unless `docker-compose.yml` lists it). Every profile is asked to accept the updated privacy notice once.

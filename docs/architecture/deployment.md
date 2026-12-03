@@ -47,6 +47,7 @@ Moved out of the always-loaded CLAUDE.md. Read this when changing `deploy/`, the
 - `LOGO_DEV_TOKEN` (unset: stocks show a letter), `LOGOS_ENABLED` (true): holding logos (`logos.py`); `conftest.py` sets `LOGOS_ENABLED=false` and removes the token
 - `PAGE_VIEWS_ENABLED` (true): anonymous local page-view counts
 - `PRICING_CONTACT_EMAIL`: address behind the `/pricing` buttons (unset or invalid: no buttons)
+- `STATUS_PAGE_URL`: public status page linked from the sign-in footer, the public pages' link row and chat error messages (`public_pages.status_page_url()`; unset or not http(s): no links)
 - `DAILY_QUESTION_LIMIT` (unset: unlimited; never above `limits.FREE_DAILY_QUESTIONS` (10), a larger number is lowered to it; Free plan only), `RATE_LIMITS_ENABLED` (false), `TRUSTED_PROXY` (`cloudflare` behind a Tunnel only, `caddy` behind `deploy/docker-compose.caddy.yml` only), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY`: usage limits for a shared copy (`limits.py`); `conftest.py` clears them and the in-memory limiter for every test
 - `APP_DATA_DIR`: SQLite directory (default `.data/`); `LOG_LEVEL` (default `INFO`); `PORT` (Docker, default `8080`); `GRACEFUL_SHUTDOWN_SECONDS` (Docker, default 90)
 - `BACKUPS_IN_APP` (unset: only a local-mode copy on localhost), `BACKUP_MANUAL_KEEP` (5): in-app and manual backups

@@ -151,6 +151,7 @@ def test_anonymous_session_visit_stores_nothing_and_sets_no_cookie(client):
     assert response.json() == {
         "connected": False, "user": None, "locked": False, "consentRequired": False, "storageMode": None,
         "usage": None, "profiles": [], "authMode": "local", "account": None, "backupsInApp": True,
+        "adviceDisclaimer": privacy.ADVICE_DISCLAIMER,
     }
     assert "set-cookie" not in response.headers
     with main.connect_db() as connection:
