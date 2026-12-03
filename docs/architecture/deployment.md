@@ -24,10 +24,12 @@ Moved out of the always-loaded CLAUDE.md. Read this when changing `deploy/`, the
 ## Environment variables
 
 - `OLLAMA_MODEL` (enables the local provider; `ca-mode`), `OLLAMA_BASE_URL` (default `http://localhost:11434/v1`; Compose sets `host.docker.internal`), `OLLAMA_TIMEOUT_SECONDS`, `OLLAMA_ROUTER_MODEL`
-- `OPENAI_API_KEY` / `GROQ_API_KEY`: enable providers; `OPENAI_MODEL` / `GROQ_MODEL`, `OPENAI_BASE_URL` / `GROQ_BASE_URL`: overrides
-- `AI_PROVIDER`: default provider (`ollama` by default, `openai` or `groq`); users can switch in the app
+- `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `GROQ_API_KEY`: enable providers; `OPENROUTER_MODEL` (`openai/gpt-oss-120b`) / `OPENAI_MODEL` (`gpt-4o` in code; examples set `gpt-5.4-mini`) / `GROQ_MODEL`, `OPENROUTER_BASE_URL` / `OPENAI_BASE_URL` / `GROQ_BASE_URL`: overrides
+- `OPENROUTER_PROVIDER_ORDER` (comma-separated hosts tried in order), `OPENROUTER_DATA_COLLECTION` (`deny` by default; `allow` contradicts the privacy notice): OpenRouter's `provider` routing, sent with every request with `require_parameters: true` (`agent.request_extras`)
+- `AI_PROVIDER`: default provider (`ollama` by default, `openrouter`, `openai` or `groq`; `deploy/app.env.example` sets `openrouter`); users can switch in the app
+- `AI_FALLBACK_PROVIDER`: provider that answers when the default one fails after its retry (`agent.fallback_provider`); unset, unknown, the same or unconfigured means none
 - `GROQ_INPUT_TOKEN_BUDGET`, `GROQ_COMPLETION_TOKEN_LIMIT`: Groq limits
-- `REQUEST_ROUTER` (`model` default, or `keywords`), `OPENAI_ROUTER_MODEL` / `GROQ_ROUTER_MODEL`: request classifier
+- `REQUEST_ROUTER` (`model` default, or `keywords`), `OPENAI_ROUTER_MODEL` / `GROQ_ROUTER_MODEL` / `OPENROUTER_ROUTER_MODEL`: request classifier
 - `MCP_SERVER_URL`: INDmoney MCP endpoint (default `https://mcp.indmoney.com/mcp`)
 - `APP_ORIGIN`: public origin for the OAuth callbacks (INDmoney and Google)
 - `AUTH_MODE` (`local` default, or `google`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOW_PROFILE_CLAIMS` (true): sign-in
@@ -35,7 +37,7 @@ Moved out of the always-loaded CLAUDE.md. Read this when changing `deploy/`, the
 - `FUND_STALE_DAYS` (5): days after a NAV date before fund returns are marked old (also `nav_stale` on `#/returns`)
 - `MF_DATA_ENABLED` (true; `conftest.py` sets false), `AMFI_NAV_URL` (`https://www.amfiindia.com/spages/NAVAll.txt`), `MFAPI_URL` (`https://api.mfapi.in`): the daily AMFI NAV download and the benchmark history
 - `AGENT_GRAPH_ENABLED` (true), `AGENT_STEP_TIMEOUT_SECONDS` (60), `AGENT_DEADLINE_SECONDS` (180, below `CHAT_DEADLINE_SECONDS`; a model call still running then is cut off and the model answers without tools): the general agent
-- `MODEL_CONCURRENCY` (else `OLLAMA_NUM_PARALLEL`, else 1), `MODEL_QUEUE_SECONDS` (20), `CHAT_DEADLINE_SECONDS` (240; streamed answers send a keepalive every 15 s, so a proxy's silent-request limit only affects non-streamed requests), `OLLAMA_ROUTER_TIMEOUT_SECONDS` (30): `model_gate` and the classifier
+- `MODEL_CONCURRENCY` (else `OLLAMA_NUM_PARALLEL`, else 1) for Ollama, `MODEL_CONCURRENCY_OPENROUTER` / `_OPENAI` / `_GROQ` (each 4) for cloud providers, `MODEL_QUEUE_SECONDS` (20), `CHAT_DEADLINE_SECONDS` (240; streamed answers send a keepalive every 15 s, so a proxy's silent-request limit only affects non-streamed requests), `OLLAMA_ROUTER_TIMEOUT_SECONDS` (30): `model_gate` and the classifier
 - `PLAN_STEP_TIMEOUT_SECONDS` (60), `PLAN_DEADLINE_SECONDS` (240): planned answers
 - `INVESTIGATION_TOLERANCE_PCT` (0.5), `INVESTIGATION_TOLERANCE_INR` (1), `INVESTIGATION_STALE_HOURS` (36): investigation checks
 - `SNAPSHOT_TIME`, `SNAPSHOT_TIMEZONE`, `SNAPSHOT_RETENTION_DAYS`, `SNAPSHOT_SCHEDULER_ENABLED`: snapshot job (defaults `09:00`, `Asia/Kolkata`, `365`, `true`; falls back to a fixed +05:30 offset when tz data is missing)
