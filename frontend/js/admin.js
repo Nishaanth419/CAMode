@@ -354,7 +354,9 @@
       : el('p', { class: 'admin-muted' }, empty));
     return el('section', {},
       el('h2', {}, `Answers, last ${days} days`),
-      el('p', { class: 'admin-muted' }, 'Anonymous counts kept by the server for profiles that save history; private mode is never counted.'),
+      el('p', { class: 'admin-muted' }, answers.enabled === false
+        ? 'Not recorded: set ANSWER_METRICS_ENABLED=true in app.env once the privacy notice describes these counts.'
+        : 'Anonymous counts kept by the server for profiles that save history; private mode is never counted.'),
       el('div', { class: 'admin-tiles' },
         tile('Answers', number(answers.answers), `${number(answers.failed)} failed`),
         tile('Failure rate', percent(answers.failureRate)),

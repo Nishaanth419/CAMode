@@ -8,7 +8,8 @@ last failed, whether it failed over, the answer's duration, its model-call count
 token counts. No profile, chat, question, answer, figure, IP address or browser is stored, so a row cannot be tied
 back to a person; like ``page_views``, rows are kept ``RETENTION_DAYS`` days, are never sent anywhere, and are not
 part of a profile's export or deletion. Only profiles that accepted the notice and save history on this computer
-are counted (``snapshots.snapshots_allowed``); private mode never is.
+are counted (``snapshots.snapshots_allowed``); private mode never is. Recording is off until
+``ANSWER_METRICS_ENABLED=true``: a copy turns it on once its privacy notice describes these rows.
 
 Cost is estimated when read, from ``PRICE_<PROVIDER>_INPUT_PER_MTOK`` / ``PRICE_<PROVIDER>_OUTPUT_PER_MTOK`` (US
 dollars per million tokens), in ``Decimal``. A provider without both prices, or an answer whose provider reported no
@@ -39,6 +40,11 @@ MAX_CODE_CHARS: Final = 40
 MILLION: Final = Decimal(1_000_000)
 Status = Literal["answered", "refused", "failed"]
 ANSWERED: Final = frozenset({"answered", "refused"})
+
+
+def is_enabled() -> bool:
+    """Off by default: on only with ``ANSWER_METRICS_ENABLED`` set to true (the privacy notice must cover it first)."""
+    return os.getenv("ANSWER_METRICS_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def record(
@@ -143,6 +149,7 @@ def stats(*, today: date, days: int = REPORT_DAYS) -> dict[str, Any]:
     failed = sum(day["failed"] for day in per_day.values())
     attempts = answers + failed
     return {
+        "enabled": is_enabled(),
         "days": days,
         "answers": answers,
         "failed": failed,

@@ -2246,6 +2246,9 @@ async def _run_chat(
                 logger.warning("chat_answer_failed", extra={
                     "code": code or "unknown", "error": type(exc).__name__, "agent_type": body.agentType,
                     "provider": getattr(exc, "provider", None) or provider})
+                if code is None:
+                    # Not a failure the agent names (a bug, an unexpected reply): its type and frames to Sentry, if on.
+                    error_reports.capture(exc)
                 measure(exc, "failed", code or "unknown")
                 details = str(exc)
                 trace = getattr(exc, "trace", [])[:12]
@@ -2309,7 +2312,7 @@ def _record_answer_metric(
     prepared: PreparedChat, outcome: Any, status: answer_metrics.Status, code: str | None, *, started: float,
 ) -> None:
     """One anonymous ``answer_metrics`` row for the admin page; never for private mode (``answer_metrics.py``)."""
-    if not snapshots.snapshots_allowed(prepared.user):
+    if not answer_metrics.is_enabled() or not snapshots.snapshots_allowed(prepared.user):
         return
     # The provider that answered (or last failed): the fallback when the answer failed over.
     answered_by = getattr(outcome, "provider", None) or prepared.provider

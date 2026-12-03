@@ -16,6 +16,11 @@ from test_admin import operator, admin_mode  # noqa: F401 - fixtures
 TODAY = date(2026, 12, 3)
 
 
+@pytest.fixture(autouse=True)
+def enabled(monkeypatch):
+    monkeypatch.setenv("ANSWER_METRICS_ENABLED", "true")
+
+
 def events(prompt: int | None, completion: int | None, *, reason: str = "answered", calls: int = 1) -> list[dict]:
     recorded = [{"kind": "model_call", "atMs": 0}] * calls
     recorded.append({"kind": "model_result", "atMs": 10, **({"promptTokens": prompt} if prompt is not None else {}),
@@ -168,9 +173,24 @@ def test_an_unknown_failure_counts_as_unknown(client, signed_in, monkeypatch):
     async def fake_run_agent(*args, **kwargs):
         raise KeyError("choices")
 
+    captured = []
+    monkeypatch.setattr(main.error_reports, "capture", captured.append)
     monkeypatch.setattr(main, "run_agent", fake_run_agent)
     assert ask(client).status_code == 502
+    assert [type(error) for error in captured] == [KeyError]  # unexpected failures go to Sentry when it is on
     assert [(row["status"], row["error_code"], row["model_calls"]) for row in rows()] == [("failed", "unknown", None)]
+
+
+def test_off_unless_enabled(client, signed_in, monkeypatch):
+    monkeypatch.delenv("ANSWER_METRICS_ENABLED")
+
+    async def fake_run_agent(*args, **kwargs):
+        return AgentResult("Answer.", [], events(10, 5), provider="openai")
+
+    monkeypatch.setattr(main, "run_agent", fake_run_agent)
+    assert ask(client).status_code == 200
+    assert rows() == []
+    assert answer_metrics.stats(today=TODAY)["enabled"] is False
 
 
 def test_private_mode_is_never_counted(client, monkeypatch):
