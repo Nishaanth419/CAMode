@@ -219,7 +219,8 @@ async def think(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
             update.update({"final": True, "stop_reason": "partial", "messages": [*messages, {"role": "user", "content": FINAL_PROMPT}]})
         return update
     if not completion.get("ok"):
-        _emit("error", {"message": completion.get("error") or "The AI provider failed.", "code": completion.get("code") or "provider_error"})
+        _emit("error", {"message": completion.get("error") or "The AI provider failed.", "code": completion.get("code") or "provider_error",
+                        **({"http_status": completion["http_status"]} if completion.get("http_status") else {})})
         _emit("done", {})
         update["failed"] = True
         return update

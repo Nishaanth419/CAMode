@@ -134,6 +134,8 @@
     empty_reply: 'The model returned no text; it was asked to answer',
     hand_written_chart: 'The answer had a chart with numbers the model typed; it was asked to build it from the data',
     no_chart: 'A chart was asked for and none was made; it was asked to build one from the data',
+    model_retry: 'The AI provider was busy or slow to reply; the same request was sent once more',
+    provider_failover: 'The AI provider failed; the answer was written by the backup provider',
   };
 
   // Checks on the answer (agent.py "validation" events).

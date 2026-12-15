@@ -19,11 +19,11 @@ services:
       APP_DATA_DIR: /app/.data
       APP_MASTER_KEY_FILE: /run/ca-mode/master.key
       BACKUP_DIR: /backups
-      # Ollama on the Mac only accepts requests addressed to localhost or a *.internal name
-      # (403 for a Tailscale name or IP), so its Tailscale IP is reached under this name.
+      # Only with AI_PROVIDER=ollama (development): Ollama on the Mac only accepts requests addressed to localhost
+      # or a *.internal name (403 for a Tailscale name or IP), so its Tailscale IP is reached under this name.
       OLLAMA_BASE_URL: http://ollama.internal:11434/v1
     extra_hosts:
-      - "ollama.internal:${MAC_TAILSCALE_IP:?set MAC_TAILSCALE_IP in deploy/.env}"
+      - "ollama.internal:${MAC_TAILSCALE_IP:-127.0.0.1}"
     # The image runs as uid 10001; these host directories must belong to it (docs/hosting.md).
     volumes:
       - ${CA_MODE_HOME:-/srv/ca-mode}/data:/app/.data

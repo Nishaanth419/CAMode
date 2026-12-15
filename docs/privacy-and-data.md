@@ -58,7 +58,7 @@ Each profile must accept the privacy notice before it can chat, connect INDmoney
 
 Under **Your data and privacy** in the profile dialog you can change these choices, read the notice, **Export my data** (a JSON file of your profile details, goals, decisions, consent history, chats, snapshots, and the email address you sign in with, without your PIN hash or tokens; confirmed with your PIN), or **Clear saved chats and snapshots** while keeping the profile and INDmoney connection. Clearing history and changing these choices need the PIN to have been entered in this browser session, because private mode and a shorter retention delete saved history.
 
-In both modes, your messages, recent chat history, the profile details, goals and decisions relevant to the question (with figures calculated from them), and any INDmoney data Portfolio Analyzer reads go to the AI model you select: they stay on this computer with the local model and are sent to OpenAI or Groq if you pick one of those.
+In both modes, your messages, recent chat history, the profile details, goals and decisions relevant to the question (with figures calculated from them), and any INDmoney data Portfolio Analyzer reads go to the AI model you select: they stay on this computer with the local model and are sent to OpenRouter, OpenAI or Groq if you pick one of those. A hosted copy answers with OpenRouter by default (which passes the request only to model hosts that say they do not keep or train on prompts) and with OpenAI when OpenRouter fails; it does not run the model on the operator's own machine.
 
 ## Database reference
 

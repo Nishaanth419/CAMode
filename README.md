@@ -5,7 +5,7 @@ CA Mode is a local finance assistant with two agents:
 - **Finance Agent** answers general finance questions. It never sees your INDmoney account.
 - **Portfolio Analyzer** answers questions about your INDmoney account. It reads a saved daily snapshot of your portfolio and calls INDmoney's read-only MCP tools for live data.
 
-It runs its AI model on your computer through [Ollama](https://ollama.com), so your questions and portfolio data never leave it; OpenAI and Groq are optional. Several people can share one computer: each person has a PIN-protected profile with their own chats, INDmoney connection, and daily portfolio snapshots. To open it to other people, switch on [Google sign-in](docs/accounts-and-access.md#open-it-to-other-people-google-sign-in): each person signs in with their own Google account, and their PIN still unlocks their history. Everything is stored in a local SQLite database.
+On your own computer it runs its AI model through [Ollama](https://ollama.com), so your questions and portfolio data never leave it; OpenRouter, OpenAI and Groq are optional. A hosted copy answers with [OpenRouter](https://openrouter.ai) (only on hosts that keep no prompts), with OpenAI as the backup. Several people can share one computer: each person has a PIN-protected profile with their own chats, INDmoney connection, and daily portfolio snapshots. To open it to other people, switch on [Google sign-in](docs/accounts-and-access.md#open-it-to-other-people-google-sign-in): each person signs in with their own Google account, and their PIN still unlocks their history. Everything is stored in a local SQLite database.
 
 ## Features
 
@@ -75,7 +75,7 @@ Open [http://localhost:8003](http://localhost:8003), create a profile, accept th
 | [Setup and first run](docs/setup.md) | Requirements, every environment variable, the local model and how it was chosen, running with Docker or Python, first run, upgrading |
 | [How it works](docs/how-it-works.md) | The chat request end to end, request routing, which agent path answers, the general agent graph, the previous loop and planned answers, answer checks, task contracts, how numbers are computed, the daily snapshot |
 | [Using CA Mode](docs/features.md) | The agents and their tools, daily snapshots, portfolio change investigations, Activity and the answer trace, goals and saved context, CAS statements |
-| [Hosting](docs/hosting.md) | A team server with the model on your Mac: Tailscale, Cloudflare Tunnel and Access (exact setup), Caddy without Cloudflare, client IPs behind the proxy, backups, automatic updates |
+| [Hosting](docs/hosting.md) | A team server answering with OpenRouter and OpenAI (or, for development, Ollama on your Mac over Tailscale), Cloudflare Tunnel and Access (exact setup), Caddy without Cloudflare, client IPs behind the proxy, backups, automatic updates |
 | [Accounts, admin, plans and limits](docs/accounts-and-access.md) | Profiles and PINs, Google sign-in, the admin page, plans and pricing, daily caps, rate limits and Turnstile |
 | [Privacy and data](docs/privacy-and-data.md) | What is stored and how it is protected, consent and storage modes, the full database reference, backups |
 | [API](docs/api.md) | Every route and its access rules |

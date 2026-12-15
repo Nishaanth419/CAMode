@@ -1,8 +1,8 @@
-# Host on a server (model on your Mac)
+# Host on a server
 
 [← Back to the README](../README.md)
 
-For a small team: the app, its database and the daily snapshot job run on a cheap Linux server, and answers come from Ollama on your Mac. The two are joined by [Tailscale](https://tailscale.com), a private, encrypted network. The site reaches the internet in one of two ways:
+For a small team: the app, its database and the daily snapshot job run on a cheap Linux server, and answers come from an AI company's API: [OpenRouter](https://openrouter.ai) (`openai/gpt-oss-120b`, only on hosts that keep no prompts), with OpenAI as the backup when OpenRouter fails. For development the answers can instead come from Ollama on your Mac, joined to the server by [Tailscale](https://tailscale.com), a private, encrypted network ([1. On the Mac](#1-on-the-mac-ollama-development-only)). The site reaches the internet in one of two ways:
 
 | | Cloudflare Tunnel + Access (`deploy/docker-compose.tunnel.yml`) | Caddy (`deploy/docker-compose.caddy.yml`) |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ For a small team: the app, its database and the daily snapshot job run on a chea
 The current hosted copy (`129-225-97-229.sslip.io`, on Oracle Cloud) uses Caddy.
 
 - [Overall layout](#overall-layout)
-- [1. On the Mac](#1-on-the-mac)
+- [1. On the Mac (Ollama, development only)](#1-on-the-mac-ollama-development-only)
 - [2. On the server](#2-on-the-server)
 - [3a. Cloudflare Tunnel and Access](#3a-cloudflare-tunnel-and-access)
 - [3b. Without a domain or Cloudflare: Caddy](#3b-without-a-domain-or-cloudflare-caddy)
@@ -37,16 +37,17 @@ flowchart LR
     Edge -->|"Option B"| Caddy["caddy container<br/>ports 80/443, Let's Encrypt"]
     Tunnel -->|"http://app:8080"| App["app container<br/>FastAPI + SQLite + scheduler"]
     Caddy -->|"reverse_proxy app:8080"| App
-    App -->|"Tailscale<br/>ollama.internal:11434"| Mac["Your Mac<br/>Ollama (ca-mode)"]
+    App -->|"HTTPS"| AI["OpenRouter API<br/>backup: OpenAI API"]
+    App -.->|"development only: Tailscale<br/>ollama.internal:11434"| Mac["Your Mac<br/>Ollama (ca-mode)"]
     App -->|"HTTPS"| IND["INDmoney MCP + OAuth"]
     App --> Vol[("/srv/ca-mode<br/>data, key, backups")]
 ```
 
-When the Mac sleeps, sign-in, the portfolio pages, calculators and daily snapshots keep working; chat answers say the model is offline (model and classifier calls give up after a 10-second connect limit). A server with 1 vCPU and 2 GB of memory is enough (about €5–10 a month). Tailscale's and Cloudflare Access's free plans cover a small team.
+When the AI provider is down, a model call that gets 429/502/503/504 or times out is sent once more (a timeout only when there would still be time to fail over), then the answer is written by `AI_FALLBACK_PROVIDER`; the answer's trace names both. A provider that keeps the connection open without answering is only cut off by the answer's time budget, which ends the chat instead of failing over. If both are down, sign-in, the portfolio pages, calculators and daily snapshots keep working and chat answers say the model is unavailable. A server with 1 vCPU and 2 GB of memory is enough (about €5–10 a month). Tailscale's and Cloudflare Access's free plans cover a small team.
 
-## 1. On the Mac
+## 1. On the Mac (Ollama, development only)
 
-Install Tailscale and sign in, then share Ollama with your tailnet only (Ollama itself keeps listening on `localhost`):
+Skip this with an API provider (`AI_PROVIDER=openrouter`, the default in `app.env.example`). Only a copy that answers with Ollama on your Mac needs it, and its privacy notice must then say so. Install Tailscale and sign in, then share Ollama with your tailnet only (Ollama itself keeps listening on `localhost`):
 
 ```bash
 tailscale serve --bg --tcp 11434 tcp://localhost:11434
@@ -57,7 +58,7 @@ Keep Ollama opening at login, and stop the Mac sleeping on power (System Setting
 
 ## 2. On the server
 
-Install Docker and Tailscale (`curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up` with the same account). Check that the Mac answers. Ollama bound to loopback refuses requests addressed to a Tailscale name or IP (HTTP 403), hence the `Host` header:
+Install Docker. With Ollama on the Mac, also install Tailscale (`curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up` with the same account) and check that the Mac answers. Ollama bound to loopback refuses requests addressed to a Tailscale name or IP (HTTP 403), hence the `Host` header:
 
 ```bash
 curl -H "Host: ollama.internal:11434" http://<mac-tailscale-ip>:11434/api/version
@@ -88,13 +89,15 @@ sudo chmod 700 /srv/ca-mode/data /srv/ca-mode/key /srv/ca-mode/backups
 | File | Variable | Value |
 | --- | --- | --- |
 | `deploy/.env` | `COMPOSE_FILE` | the files to run (above) |
-| `deploy/.env` | `MAC_TAILSCALE_IP` | the Mac's `tailscale ip -4` |
+| `deploy/.env` | `MAC_TAILSCALE_IP` | the Mac's `tailscale ip -4`; only with Ollama on the Mac |
 | `deploy/.env` | `CLOUDFLARE_TUNNEL_TOKEN` | the tunnel token (option A) |
 | `deploy/.env` | `SITE_ADDRESS` | the site's host name (option B) |
 | `deploy/.env` | `CA_MODE_HOME` | `/srv/ca-mode` (database, key, backups, Caddy data) |
 | `deploy/app.env` | `APP_ORIGIN` | `https://<your host>`; INDmoney redirects to `<APP_ORIGIN>/auth/indmoney/callback`, Google to `<APP_ORIGIN>/auth/google/callback` |
 | `deploy/app.env` | `TRUSTED_PROXY` | `cloudflare` or `caddy` (`app.env.example` has `caddy`) |
-| `deploy/app.env` | `OLLAMA_MODEL`, `AI_PROVIDER` | `ca-mode`, `ollama`; leave `OPENAI_API_KEY` and `GROQ_API_KEY` empty so portfolio data only goes to the Mac |
+| `deploy/app.env` | `AI_PROVIDER`, `AI_FALLBACK_PROVIDER` | `openrouter`, `openai` |
+| `deploy/app.env` | `OPENROUTER_API_KEY`, `OPENAI_API_KEY` | keys from [openrouter.ai/keys](https://openrouter.ai/keys) and [platform.openai.com](https://platform.openai.com/api-keys); keep credits on OpenRouter (out of credits is HTTP 402, and answers move to OpenAI) |
+| `deploy/app.env` | `OPENROUTER_MODEL`, `OPENAI_MODEL` | `openai/gpt-oss-120b`, `gpt-5.4-mini` |
 | `deploy/app.env` | `DAILY_QUESTION_LIMIT`, `ADMIN_EMAILS`, `PRICING_CONTACT_EMAIL` | see [Accounts and access](accounts-and-access.md) |
 
 Compose mounts `/srv/ca-mode/data` as `/app/.data`, `/srv/ca-mode/key` as `/run/ca-mode` (the master key) and `/srv/ca-mode/backups` as `/backups`. A healthcheck calls `/healthz` every 30 seconds.
@@ -244,7 +247,7 @@ flowchart TD
 
 A change on `main` is live about 5 to 10 minutes after CI passes; other branches and pull requests never deploy. Each update restarts the app, so everyone signed in enters their PIN again. `CA_MODE_IMAGE` in `deploy/.env` (or the environment, which wins) picks another image, for example a `:sha-<commit>` tag to stay on one version; `update.sh` reads it from `.env` itself. To leave a failed image behind for good, fix it on `main`; to try it again anyway, delete `/srv/ca-mode/update/bad`. Updates replace only the `app` container; the `tunnel` and `caddy` images change only when their pinned tags in the Compose files change.
 
-The health check that decides a rollback is `/healthz`: it answers whenever the process serves requests, so a sleeping Mac never rolls a deploy back. `/readyz` (the database and Ollama) is for monitoring, below.
+The health check that decides a rollback is `/healthz`: it answers whenever the process serves requests, so a sleeping Mac or an AI provider outage never rolls a deploy back. `/readyz` (the database, and Ollama when it is the provider) is for monitoring, below.
 
 ## Logs, restarts and monitoring
 
@@ -253,8 +256,8 @@ The health check that decides a rollback is `/healthz`: it answers whenever the 
 - **What the access log keeps.** uvicorn's request log drops query strings (OAuth callbacks carry one-time `code` and `state` values there) and leaves out `/healthz` and `/readyz`, which the healthcheck calls every 30 seconds (`app/logs.py`).
 - **Restarts.** On a deploy, uvicorn stops taking new requests and gives those in flight `GRACEFUL_SHUTDOWN_SECONDS` (90) to finish; Compose's `stop_grace_period` (100 s) is a little longer, so Docker only kills a request that outlives that. A chat cut off that way still gives its daily question back: each counted question is also a `question_reservations` row until its answer is saved or fails, and the app releases every leftover reservation when it starts (and any older than 15 minutes on each scheduler tick).
 
-- **Monitoring.** `GET /readyz` checks a database query and Ollama's `/api/tags` (3-second limit) and returns `503` when either fails. Point an external uptime monitor at `https://<host>/readyz` to hear about a sleeping Mac or a broken database; never use it to restart the app (Docker's healthcheck and `update.sh` use `/healthz`, which a sleeping Mac does not fail). The admin page shows the last successful model answer, the model queue and the latest backup.
-- **The model queue and time budget.** One Ollama answers everyone, so at most `MODEL_CONCURRENCY` model calls run at once (set it to the Mac's `OLLAMA_NUM_PARALLEL`). A new question waits up to `MODEL_QUEUE_SECONDS` (20) for a slot, then gets `503` with `Retry-After` and the chat says the assistant is busy; an answer already under way keeps waiting for its next slot. Each profile has one answer in flight at a time (`429 chatInFlight` otherwise). A whole answer has `CHAT_DEADLINE_SECONDS` (240), then `504`. Answers stream their progress and send a keepalive every 15 seconds, so Cloudflare's 100-second limit on a silent request does not apply and the default stays 240 (streamed answers also work behind Caddy with no change). A client that does not ask for a stream (no `Accept: text/event-stream`) still gets one silent response, which Cloudflare cuts off at 100 seconds; the app then re-reads the saved answer for up to 270 seconds.
+- **Monitoring.** `GET /readyz` checks a database query and, when `AI_PROVIDER=ollama`, Ollama's `/api/tags` (3-second limit), and returns `503` when either fails. It does not call an API provider (that would spend credits); watch for `model_call_retry` and `provider_failover` in the logs instead, and keep an eye on OpenRouter's credit balance. Point an external uptime monitor at `https://<host>/readyz` to hear about a broken database (or a sleeping Mac); never use it to restart the app (Docker's healthcheck and `update.sh` use `/healthz`, which a sleeping Mac does not fail). The admin page shows the last successful model answer, the model queue and the latest backup.
+- **The model queue and time budget.** Each provider has its own queue: at most `MODEL_CONCURRENCY_OPENROUTER` / `MODEL_CONCURRENCY_OPENAI` / `MODEL_CONCURRENCY_GROQ` (default 4) calls run at once, and for Ollama `MODEL_CONCURRENCY` (set it to the Mac's `OLLAMA_NUM_PARALLEL`). Keep the numbers under the provider's rate limit. A call answered 429/502/503/504, or one that times out, is sent once more (after `Retry-After` when it fits the answer's time budget), logged as `model_call_retry` and shown in the answer's trace. After that, an outage, an out-of-credits or refused key, or a provider that is not set up moves the answer to `AI_FALLBACK_PROVIDER` (`provider_failover`); a refusal or a busy queue never does. A new question waits up to `MODEL_QUEUE_SECONDS` (20) for a slot, then gets `503` with `Retry-After` and the chat says the assistant is busy; an answer already under way keeps waiting for its next slot. Each profile has one answer in flight at a time (`429 chatInFlight` otherwise). A whole answer has `CHAT_DEADLINE_SECONDS` (240), then `504`. Answers stream their progress and send a keepalive every 15 seconds, so Cloudflare's 100-second limit on a silent request does not apply and the default stays 240 (streamed answers also work behind Caddy with no change). A client that does not ask for a stream (no `Accept: text/event-stream`) still gets one silent response, which Cloudflare cuts off at 100 seconds; the app then re-reads the saved answer for up to 270 seconds.
 
 ## Upgrading an existing server
 
@@ -268,5 +271,13 @@ Changes to the files in `deploy/` (Compose files, `update.sh`, systemd units) ar
 For the release that added the model queue, the chat time budget and `/readyz`, nothing on the server has to change: the defaults apply with the image. Optionally add `MODEL_CONCURRENCY` (the Mac's `OLLAMA_NUM_PARALLEL`), `MODEL_QUEUE_SECONDS` and `CHAT_DEADLINE_SECONDS` to `app.env` (then `docker compose up -d`), and point an uptime monitor at `/readyz`.
 
 For the release that streams chat progress, the image carries the change, but `deploy/app.env` may hold a workaround it no longer needs: remove `CHAT_DEADLINE_SECONDS=90` (and any lowered `AGENT_DEADLINE_SECONDS` / `PLAN_DEADLINE_SECONDS`) from it, then `docker compose up -d`. Without that step answers still work but are cut off at the lowered limit. `deploy/Caddyfile` needs no change: Caddy passes the event stream through live.
+
+For the release that moved answers to an API provider (OpenRouter, with OpenAI as the backup), after it is on `main` and the new image is live (the old image does not know `openrouter`; until these steps are done, answers still come from the Mac):
+
+1. Edit `deploy/app.env` (see `app.env.example`). Remove `OLLAMA_MODEL=ca-mode`, `AI_PROVIDER=ollama`, `MODEL_CONCURRENCY=1` and the comment saying to leave the cloud keys empty: a leftover `OLLAMA_MODEL` keeps Ollama, now unreachable, as the provider people get. Add `AI_PROVIDER=openrouter`, `AI_FALLBACK_PROVIDER=openai`, `OPENROUTER_API_KEY=<key>`, `OPENROUTER_MODEL=openai/gpt-oss-120b`, `OPENAI_API_KEY=<key>`, `OPENAI_MODEL=gpt-5.4-mini`, and optionally `MODEL_CONCURRENCY_OPENROUTER=4` / `MODEL_CONCURRENCY_OPENAI=4`. Without an OpenRouter key yet, leave `OPENROUTER_API_KEY` empty: the app then answers with OpenAI (a provider named in `AI_PROVIDER` but not set up is skipped) and needs no change when the key is added. Leave `GROQ_API_KEY` empty unless it is on a paid tier: the free tier's 8K tokens a minute cannot fit the general agent's prompt.
+2. In the deploy folder, `git pull` (the new `docker-compose.yml` no longer requires `MAC_TAILSCALE_IP`), then `docker compose up -d`.
+3. Check `docker compose logs app | grep -E "provider_failover|model_call_retry|provider_error"` after the first few answers, and that `/readyz` says `"model": "ok"` (it no longer checks the Mac). Open an answer's trace on the Activity page: it names the provider. If every answer says OpenRouter failed and OpenAI wrote it, OpenRouter found no host for the model that supports tool calls and keeps no prompts (often HTTP 404): set `OPENROUTER_PROVIDER_ORDER` to a host that does, or pick another `OPENROUTER_MODEL`.
+4. Every profile is asked to accept the updated privacy notice once (it now says a hosted copy sends questions to OpenRouter, and to OpenAI when OpenRouter fails); scheduled snapshots pause until each profile accepts.
+5. The Mac and Tailscale are no longer in the request path: Ollama on the Mac can be stopped, and `tailscale serve` turned off, unless `deploy/pull-backups.sh` still uses Tailscale to reach the server.
 
 For the release that added holding logos, optionally put `LOGO_DEV_TOKEN=<your logo.dev publishable key>` on the server (without it stocks show letters; fund logos need no key), then `docker compose up -d`. The app reads it from `deploy/app.env`, the file Compose passes to the app container (`deploy/.env` only feeds Compose itself, so a key placed there never reaches the app unless `docker-compose.yml` lists it). Every profile is asked to accept the updated privacy notice once.

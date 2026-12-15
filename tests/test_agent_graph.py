@@ -38,7 +38,10 @@ class Provider:
 
     async def post(self, url, headers=None, json=None):
         self.payloads.append(json)
-        return httpx.Response(200, json=self.replies.pop(0), request=httpx.Request("POST", url))
+        item = self.replies.pop(0)
+        if isinstance(item, int):  # a provider error status
+            return httpx.Response(item, json={"error": {"message": "unavailable"}}, request=httpx.Request("POST", url))
+        return httpx.Response(200, json=item, request=httpx.Request("POST", url))
 
 
 def run(monkeypatch, message, replies, *, case=None, slow_seconds=0.0):
@@ -86,6 +89,19 @@ def test_the_agent_gets_the_analysis_tools_and_the_dated_guide(monkeypatch):
     assert {"inspect_result", "calculate", "option_strategy", "price_levels", "get_indian_stocks_option_chain"} <= names
     system = payloads[0]["messages"][0]["content"]
     assert "Today is Wednesday 28 October 2026, 10:30 IST." in system and "last expiry listed in that month" in system
+
+
+def test_the_general_agent_fails_over_when_the_provider_stays_down(monkeypatch):
+    monkeypatch.setattr(agent, "GROQ_INPUT_TOKEN_BUDGET", 100_000)  # the free tier's 5,600 cannot hold the agent's tools
+    answer, events, payloads, _, trace = run(
+        monkeypatch, "What is my net worth?", [503, 503, reply(calls=[["networth_snapshot", {}]]), reply("Done.")],
+        case={"env": {"GROQ_API_KEY": "test", "AI_FALLBACK_PROVIDER": "groq"}},
+    )
+    assert answer == "Done."
+    assert [payload["model"] for payload in payloads][2:] == ["openai/gpt-oss-120b", "openai/gpt-oss-120b"]
+    assert [e["kind"] for e in events][2:5] == ["model_call", "model_result", "retry"]
+    assert [e["reason"] for e in events if e["kind"] == "retry"] == ["model_retry", "provider_failover"]
+    assert [step["reason"] for step in trace if step["kind"] == "retry"] == ["model_retry", "provider_failover"]
 
 
 def test_the_previous_loop_is_used_when_the_agent_is_off(monkeypatch):

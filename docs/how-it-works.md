@@ -27,7 +27,7 @@ flowchart LR
     API --> Snap["Snapshots and scheduler<br/>app/snapshots.py"]
     Users --> DB[("SQLite<br/>app/db.py<br/>.data/codemode.sqlite3")]
     Snap --> DB
-    Agent -->|"chat completions"| LLM["Ollama on this computer<br/>(or OpenAI / Groq)"]
+    Agent -->|"chat completions"| LLM["Ollama on this computer<br/>(or OpenRouter / OpenAI / Groq)"]
     Agent -->|"snapshot, goal, CAS tools"| Snap
     Agent -->|"live read-only tools"| MCP["INDmoney MCP<br/>app/mcp_client.py"]
     Snap -->|"09:00 IST daily"| MCP
