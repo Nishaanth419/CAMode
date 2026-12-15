@@ -1,16 +1,17 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date
 
 import httpx
 import pytest
 
-from app import agent
+from app import agent, model_gate
 
 
-def test_only_ollama_openai_and_groq_are_supported():
-    assert list(agent.PROVIDERS) == ["ollama", "openai", "groq"]
+def test_only_ollama_openai_groq_and_openrouter_are_supported():
+    assert list(agent.PROVIDERS) == ["ollama", "openai", "groq", "openrouter"]
     with pytest.raises(RuntimeError, match="Unknown AI provider"):
         agent.provider_config("kimi")
 
@@ -51,9 +52,10 @@ def test_configured_providers_lists_every_choice_with_its_setup_hint(monkeypatch
     monkeypatch.delenv("OLLAMA_MODEL", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     providers = agent.configured_providers()
-    assert [item["id"] for item in providers] == ["ollama", "openai", "groq"]
-    assert [item["configured"] for item in providers] == [False, True, False]
+    assert [item["id"] for item in providers] == ["ollama", "openai", "groq", "openrouter"]
+    assert [item["configured"] for item in providers] == [False, True, False, False]
     assert providers[0]["setup"] == "set OLLAMA_MODEL in .env"
     assert providers[2]["setup"] == "add API key in .env"
 
@@ -451,7 +453,8 @@ class RaisingAsyncClient(FakeAsyncClient):
 async def test_a_provider_timeout_is_an_error_never_a_blank_answer(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     # httpx raises ReadTimeout with an empty message; it used to come back as an empty 200 answer.
-    fake_client = RaisingAsyncClient([httpx.ReadTimeout("")], [])
+    # The first timeout is retried once (model_gate); the second ends the answer.
+    fake_client = RaisingAsyncClient([httpx.ReadTimeout(""), httpx.ReadTimeout("")], [])
     monkeypatch.setattr(agent.httpx, "AsyncClient", lambda **kwargs: fake_client)
 
     with pytest.raises(agent.AgentRunError, match="did not finish answering within 120 seconds") as raised:
@@ -459,6 +462,7 @@ async def test_a_provider_timeout_is_an_error_never_a_blank_answer(monkeypatch):
 
     assert raised.value.auth_failed is False
     assert [step["status"] for step in raised.value.trace if step["kind"] == "model"] == ["failed"]
+    assert [step["reason"] for step in raised.value.trace if step["kind"] == "retry"] == ["model_retry"]
 
 
 @pytest.mark.asyncio
@@ -529,7 +533,8 @@ def test_refusal_text_does_not_grant_finance_scope_to_followups():
 @pytest.mark.asyncio
 async def test_groq_context_keeps_original_question_after_retry_nudge(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    monkeypatch.setattr(agent, "GROQ_INPUT_TOKEN_BUDGET", 5600)
+    # Just above what the system prompt, question and tool result need, so the retry nudge would crowd out the question.
+    monkeypatch.setattr(agent, "GROQ_INPUT_TOKEN_BUDGET", 6000)
     question = "What is my portfolio worth? " + "Please include detail. " * 60
 
     async def fake_fetch(url, token):
@@ -1446,7 +1451,8 @@ async def test_a_local_tool_that_refuses_the_call_is_recorded_as_rejected(monkey
 @pytest.mark.asyncio
 async def test_a_failed_run_records_why_it_ended(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(agent.httpx, "AsyncClient", lambda **kwargs: RaisingAsyncClient([httpx.ReadTimeout("")], []))
+    monkeypatch.setattr(agent.httpx, "AsyncClient",
+                        lambda **kwargs: RaisingAsyncClient([httpx.ReadTimeout(""), httpx.ReadTimeout("")], []))
 
     with pytest.raises(agent.AgentRunError) as raised:
         await agent.run_agent("Explain saving", "https://unused", None, [], "finance", "openai")
@@ -1546,3 +1552,260 @@ async def test_lookup_candidates_the_user_holds_are_marked(monkeypatch):
     run = await runner.run("lookup_ind_keys", {"names": ["Parag Parikh fund"], "filter_type": "MF"})
 
     assert [row.get("held") for row in json.loads(run.content)] == [None, True]
+
+
+# ── Failover to AI_FALLBACK_PROVIDER ───────────────────────────────────────────
+
+def _http(status, headers=None):
+    return httpx.Response(status, headers=headers or {}, json={"error": {"message": "unavailable"}},
+                          request=httpx.Request("POST", "https://model.example/v1/chat/completions"))
+
+
+class ProviderClients:
+    """One fake model client per provider (picked by base URL); an exception in a queue is raised."""
+
+    def __init__(self, **queues):
+        self.queues = {name: list(items) for name, items in queues.items()}
+        self.calls: list[str] = []
+
+    def __call__(self, **kwargs):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    async def post(self, url, headers=None, json=None):
+        name = next(name for name in self.queues if name in url)
+        self.calls.append(name)
+        item = self.queues[name].pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+@pytest.fixture
+def two_providers(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
+    monkeypatch.setenv("GROQ_BASE_URL", "https://groq.example/v1")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.example/v1")
+    monkeypatch.setenv("AI_FALLBACK_PROVIDER", "openai")
+
+
+def _use(monkeypatch, clients):
+    monkeypatch.setattr(agent.httpx, "AsyncClient", clients)
+    return clients
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_stays_down_fails_over_to_the_fallback(monkeypatch, two_providers):
+    clients = _use(monkeypatch, ProviderClients(groq=[_http(503), _http(503)],
+                                                openai=[_completion("A budget tracks income and spending.")]))
+    heard = []
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "groq",
+                                   on_event=lambda kind, payload: heard.append(kind))
+
+    assert answer == "A budget tracks income and spending."
+    assert answer.provider == "openai"
+    assert clients.calls == ["groq", "groq", "openai"]  # one retry on Groq, then the fallback
+    retries = [event for event in answer.events if event["kind"] == "retry"]
+    assert [event["reason"] for event in retries] == ["model_retry", "provider_failover"]
+    assert "Groq failed (provider_error); answered with OpenAI" in retries[1]["detail"]
+    assert [step["reason"] for step in answer.trace if step["kind"] == "retry"] == ["model_retry", "provider_failover"]
+    assert [step["status"] for step in answer.trace if step["kind"] == "model"] == ["failed", "completed"]
+    assert answer.events[-1] == {**answer.events[-1], "kind": "termination", "reason": "answered"}
+    assert answer.verdict["status"] == "met"  # judged on the fallback's attempt only
+    assert heard.count("retry") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [
+    [httpx.ConnectError("refused")],
+    [httpx.ReadTimeout(""), httpx.ReadTimeout("")],
+    [_http(401)],
+    [_http(429, {"Retry-After": "120"})],  # out of quota for now: not waited for
+    [_http(500)],
+])
+async def test_provider_failures_fail_over(monkeypatch, two_providers, failure):
+    clients = _use(monkeypatch, ProviderClients(groq=failure, openai=[_completion("A budget plans spending.")]))
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "groq")
+
+    assert answer == "A budget plans spending." and clients.calls[-1] == "openai"
+
+
+@pytest.mark.asyncio
+async def test_an_unconfigured_primary_fails_over(monkeypatch, two_providers):
+    monkeypatch.delenv("GROQ_API_KEY")
+    clients = _use(monkeypatch, ProviderClients(groq=[], openai=[_completion("A budget plans spending.")]))
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "groq")
+
+    assert answer.provider == "openai" and clients.calls == ["openai"]
+    assert any(event.get("code") == "provider_not_configured" for event in answer.events if event["kind"] == "error")
+
+
+@pytest.mark.asyncio
+async def test_a_bad_request_never_fails_over(monkeypatch, two_providers):
+    # A 400 is the request itself (or the model's tool call), which the fallback would not fix.
+    clients = _use(monkeypatch, ProviderClients(groq=[_http(400)], openai=[]))
+
+    with pytest.raises(agent.AgentRunError) as failed:
+        await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "groq")
+
+    assert failed.value.code == "provider_error" and failed.value.provider == "groq"
+    assert clients.calls == ["groq"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("fallback", "openai_key"), [("", "openai-test"), ("groq", "openai-test"), ("openai", ""),
+                                                      ("anthropic", "openai-test")])
+async def test_no_failover_without_another_configured_fallback(monkeypatch, two_providers, fallback, openai_key):
+    monkeypatch.setenv("AI_FALLBACK_PROVIDER", fallback)
+    monkeypatch.setenv("OPENAI_API_KEY", openai_key)
+    clients = _use(monkeypatch, ProviderClients(groq=[httpx.ConnectError("refused")], openai=[]))
+
+    with pytest.raises(agent.AgentRunError) as failed:
+        await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "groq")
+
+    assert failed.value.code == "provider_unreachable" and clients.calls == ["groq"]
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_never_fails_over(monkeypatch, two_providers):
+    clients = _use(monkeypatch, ProviderClients(groq=[], openai=[]))
+
+    answer = await agent.run_agent("Write a Python script to sort my holdings", "https://unused", None, [], "finance", "groq")
+
+    assert answer == agent.CODE_REFUSAL_NOTICE and answer.provider == "groq" and clients.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_busy_queue_never_fails_over(monkeypatch, two_providers):
+    # ModelBusy is CA Mode's own admission control; sending the overflow to the fallback would defeat it.
+    monkeypatch.setenv("MODEL_CONCURRENCY_GROQ", "1")
+    monkeypatch.setenv("MODEL_QUEUE_SECONDS", "0.05")
+    clients = _use(monkeypatch, ProviderClients(groq=[], openai=[]))
+
+    async def slow():
+        await asyncio.sleep(0.5)
+        return _http(200)
+
+    holder = asyncio.create_task(model_gate.call("groq", slow))
+    await asyncio.sleep(0.01)
+    with model_gate.chat_budget(30), pytest.raises(agent.AgentRunError) as failed:
+        await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "groq")
+
+    assert failed.value.code == "model_busy" and clients.calls == []
+    holder.cancel()
+
+
+@pytest.mark.asyncio
+async def test_the_router_survives_an_outage_and_the_fallback_classifies(monkeypatch, two_providers):
+    monkeypatch.setenv("REQUEST_ROUTER", "model")
+    classified = _completion(tool_calls=[{"id": "r", "function": {"name": "classify_request",
+                                                                  "arguments": '{"category": "general_finance"}'}}])
+    clients = _use(monkeypatch, ProviderClients(
+        groq=[httpx.ConnectError("refused"), httpx.ConnectError("refused")],
+        openai=[classified, _completion("A budget plans spending.")],
+    ))
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "groq")
+
+    assert answer == "A budget plans spending."
+    # Groq's classifier fails to keywords without a retry; Groq's answer call fails over; OpenAI classifies and answers.
+    assert clients.calls == ["groq", "groq", "openai", "openai"]
+    routes = [event["source"] for event in answer.events if event["kind"] == "route"]
+    assert routes == ["keywords", "model"]
+
+
+@pytest.mark.parametrize(("error", "worthy"), [
+    ({"code": "provider_unreachable"}, True),
+    ({"code": "provider_timeout"}, True),
+    ({"code": "provider_not_configured"}, True),
+    ({"code": "request_too_large"}, True),
+    ({"code": "provider_error", "http_status": 503}, True),
+    ({"code": "provider_error", "http_status": 403}, True),
+    ({"code": "provider_error", "http_status": 400}, False),
+    ({"code": "provider_error"}, False),  # a malformed tool call carries no status
+    ({"code": "model_busy"}, False),
+    ({"code": "chat_deadline"}, False),
+    ({"code": "no_account_tool"}, False),
+    ({"code": "indmoney_auth", "auth_failed": True}, False),
+    (None, False),
+])
+def test_which_errors_fail_over(error, worthy):
+    assert agent.failover_worthy(error) is worthy
+
+
+# ── OpenRouter ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def openrouter(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test")
+    monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
+    monkeypatch.delenv("OPENROUTER_BASE_URL", raising=False)
+
+
+def test_openrouter_config_defaults_to_gpt_oss_and_private_hosts(openrouter, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
+    config = agent.provider_config("openrouter")
+
+    assert config["base_url"] == "https://openrouter.ai/api/v1"
+    assert config["model"] == "openai/gpt-oss-120b" and config["label"] == "OpenRouter"
+    assert config["extra_body"] == {"provider": {"require_parameters": True, "data_collection": "deny"}}
+    assert agent.provider_config("openai")["extra_body"] == {}
+
+
+def test_openrouter_routing_settings(openrouter, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_DATA_COLLECTION", "allow")
+    monkeypatch.setenv("OPENROUTER_PROVIDER_ORDER", "groq, cerebras,,")
+
+    assert agent.request_extras("openrouter") == {
+        "provider": {"require_parameters": True, "data_collection": "allow", "order": ["groq", "cerebras"]},
+    }
+    assert agent.request_extras("groq") == {}
+
+
+@pytest.mark.asyncio
+async def test_every_openrouter_request_carries_its_host_choice(openrouter, monkeypatch):
+    monkeypatch.setenv("REQUEST_ROUTER", "model")
+    classified = _completion(tool_calls=[{"id": "r", "function": {"name": "classify_request",
+                                                                  "arguments": '{"category": "general_finance"}'}}])
+    captured = []
+    client = FakeAsyncClient([classified, _completion("A budget plans spending.")], captured)
+    monkeypatch.setattr(agent.httpx, "AsyncClient", lambda **kwargs: client)
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "openrouter")
+
+    assert answer == "A budget plans spending."
+    assert [item["url"] for item in captured] == ["https://openrouter.ai/api/v1/chat/completions"] * 2
+    for item in captured:  # the classifier and the answer
+        assert item["payload"]["provider"] == {"require_parameters": True, "data_collection": "deny"}
+        assert item["payload"]["model"] == "openai/gpt-oss-120b" and "max_tokens" not in item["payload"]
+
+
+@pytest.mark.asyncio
+async def test_openrouter_out_of_credits_fails_over(openrouter, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_BASE_URL", "https://openrouter.example/api/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.example/v1")
+    monkeypatch.setenv("AI_FALLBACK_PROVIDER", "openai")
+    clients = _use(monkeypatch, ProviderClients(openrouter=[_http(402)], openai=[_completion("A budget plans spending.")]))
+
+    answer = await agent.run_agent("What is a budget?", "https://unused", None, [], "finance", "openrouter")
+
+    assert answer.provider == "openai" and clients.calls == ["openrouter", "openai"]
+
+
+def test_an_error_inside_the_stream_keeps_the_hosts_status():
+    request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    assert agent._stream_error_response({"code": 502, "message": "upstream failed"}, request).status_code == 502
+    assert agent._stream_error_response({"code": "context_length_exceeded", "message": "too long"}, request).status_code == 400
+    assert agent._stream_error_response("boom", request).status_code == 500
+    assert agent.failover_worthy({"code": "provider_error", "http_status": 502})
+    assert agent.failover_worthy({"code": "provider_error", "http_status": 402})

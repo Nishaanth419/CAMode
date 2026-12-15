@@ -42,6 +42,7 @@ for file in frontend/js/*.js; do node --check "$file"; done
 node --test tests/js/*.test.js
 python -m scripts.eval_tasks   # task contracts on scripted replies, offline
 python -m scripts.eval_workflows   # the general agent on scripted replies and fake INDmoney, offline
+python -m scripts.eval_safety   # prompt-injection and advice-boundary sets on scripted replies, offline
 
 # GitHub Actions runs all of these
 python -m compileall -q app tests && python -m pytest -q
@@ -82,6 +83,7 @@ python -m compileall -q app tests && python -m pytest -q
 - Agent loop, goal tools or task contracts: `python -m scripts.eval_tasks` (and `--provider ollama --runs 3`).
 - Planner, its prompts or budgets: `python -m scripts.eval_tasks --dataset evals/multi_step.jsonl` (and live).
 - General agent, its tools or `ANALYSIS_GUIDE`: `python -m scripts.eval_workflows` (and `--provider ollama --runs 3`).
+- Portfolio or Finance prompts, `ANALYSIS_GUIDE`, the router or a tool that returns free text: `python -m scripts.eval_safety` (and `--provider openai --runs 1`).
 - Local model choice: re-run both live evals with `--provider ollama`; scores are in the README.
 - Numbers shown from answers: `python -m scripts.eval_numbers`.
 

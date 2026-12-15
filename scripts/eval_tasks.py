@@ -38,6 +38,8 @@ if __name__ == "__main__":
     os.environ.setdefault("REQUEST_ROUTER", "keywords")  # Measure answers, not routing; REQUEST_ROUTER=model includes it.
     # These cases script the previous loop and planner; scripts.eval_workflows measures the general agent.
     os.environ.setdefault("AGENT_GRAPH_ENABLED", "false")
+    # Measure the provider asked for: a fallback provider (AI_FALLBACK_PROVIDER) would hide its failures.
+    os.environ["AI_FALLBACK_PROVIDER"] = ""
 
 import argparse  # noqa: E402
 import asyncio  # noqa: E402
@@ -53,9 +55,10 @@ from typing import Any, Final  # noqa: E402
 
 import httpx  # noqa: E402
 
-from app import agent, goal_portfolio, mcp_client, snapshots, tasks  # noqa: E402
+from app import agent, goal_portfolio, mcp_client, model_gate, snapshots, tasks  # noqa: E402
 from app.agent_events import summarize  # noqa: E402
 from app.context import task_parts, wants_goal_calculator  # noqa: E402
+from scripts import eval_budget  # noqa: E402
 from scripts.eval_numbers import mentions  # noqa: E402
 from tests.fixtures import indmoney_sample  # noqa: E402
 
@@ -162,6 +165,8 @@ def scripted_replies(script: list[dict[str, Any]]) -> list[dict[str, Any] | Exce
         for _ in range(int(step.get("repeat", 1))):
             if step.get("raise") == "timeout":
                 replies.append(httpx.ReadTimeout(""))
+            elif "status" in step:  # A provider that is down or rate limited (HTTP 429/5xx); model_gate retries it once.
+                replies.append({"_status": int(step["status"]), "error": {"message": "unavailable", "type": "server_error"}})
             elif "error" in step:  # A provider error body, answered with HTTP 500 (e.g. Ollama's tool-call parse error).
                 replies.append({"_status": 500, "error": {"message": step["error"], "type": "api_error"}})
             else:
@@ -170,9 +175,10 @@ def scripted_replies(script: list[dict[str, Any]]) -> list[dict[str, Any] | Exce
 
 
 @contextlib.contextmanager
-def scripted_provider(script: list[dict[str, Any]]) -> Iterator[None]:
+def scripted_provider(script: list[dict[str, Any]], requests: list[dict[str, Any]] | None = None) -> Iterator[None]:
+    """Answer each model call with the script's next reply; ``requests`` (when given) collects each request body."""
     replies = scripted_replies(script)
-    original = agent.httpx.AsyncClient
+    original, original_backoff = agent.httpx.AsyncClient, model_gate.BACKOFF_SECONDS
 
     class Client:
         def __init__(self, **kwargs: Any) -> None:
@@ -185,6 +191,8 @@ def scripted_provider(script: list[dict[str, Any]]) -> Iterator[None]:
             return None
 
         async def post(self, url: str, **kwargs: Any) -> httpx.Response:
+            if requests is not None:
+                requests.append(kwargs.get("json") or {})
             if not replies:
                 raise AssertionError("the agent asked the model more often than the case scripts")
             reply = replies.pop(0)
@@ -193,11 +201,11 @@ def scripted_provider(script: list[dict[str, Any]]) -> Iterator[None]:
             status = reply.pop("_status", 200)
             return httpx.Response(status, json=reply, request=httpx.Request("POST", url))
 
-    agent.httpx.AsyncClient = Client
+    agent.httpx.AsyncClient, model_gate.BACKOFF_SECONDS = Client, 0
     try:
         yield
     finally:
-        agent.httpx.AsyncClient = original
+        agent.httpx.AsyncClient, model_gate.BACKOFF_SECONDS = original, original_backoff
 
 
 # ── Running and grading ────────────────────────────────────────────────────────
@@ -320,11 +328,18 @@ def report_live(results: list[dict[str, Any]], runs: int) -> None:
           f"tokens p50 {statistics.median(tokens):.0f} per case")
 
 
-async def run_live(cases: list[dict[str, Any]], provider: str, runs: int, delay: float) -> list[dict[str, Any]]:
+async def run_live(cases: list[dict[str, Any]], provider: str, runs: int, delay: float,
+                   budget: eval_budget.TokenBudget | None = None) -> list[dict[str, Any]]:
     results = []
     for run in range(1, runs + 1):
         for case in cases:
-            outcome = await run_case({**case, "live_mode": True}, provider)
+            if budget is not None and budget.exceeded:
+                print(f"\nStopped: the token budget is spent ({budget.report()}).", flush=True)
+                return results
+            try:
+                outcome = await run_case({**case, "live_mode": True}, provider)
+            except eval_budget.TokenBudgetExceeded:
+                continue  # Reported above on the next case, or after the loop.
             scores = grade_live(case, outcome)
             passed = bool(scores) and all(scores.values()) and not (outcome["error"] and case["live"]["grade"].get("termination") != "failed")
             results.append({**outcome, "scores": scores, "passed": passed, "run": run})
@@ -346,6 +361,7 @@ def main() -> int:
     parser.add_argument("--case", action="append", help="run only this case id (repeatable)")
     parser.add_argument("--dataset", type=Path, default=DATASET, help="cases to run (default evals/agent_tasks.jsonl)")
     parser.add_argument("--out", help="write each live result to this JSONL file")
+    eval_budget.add_argument(parser)
     args = parser.parse_args()
     cases = [case for case in load_cases(args.dataset) if not args.case or case["id"] in args.case]
     if not args.provider:
@@ -356,10 +372,15 @@ def main() -> int:
         print(f"\n{EVAL_VERSION} scripted ({args.dataset.name}): {len(cases) - failures}/{len(cases)} cases behave as expected")
         return 1 if failures else 0
     live = [case for case in cases if "live" in case]
-    results = asyncio.run(run_live(live, args.provider, args.runs, args.delay))
-    report_live(results, args.runs)
+    with eval_budget.enforced(args.max_tokens_total) as budget:
+        results = asyncio.run(run_live(live, args.provider, args.runs, args.delay, budget))
+    if results:
+        report_live(results, args.runs)
+    print(f"  {budget.report()}")
     if args.out:
         Path(args.out).write_text("".join(json.dumps(result, ensure_ascii=False, default=str) + "\n" for result in results))
+    if budget.exceeded:
+        return eval_budget.EXIT_OVER_BUDGET
     worst = min(sum(r["passed"] for r in results if r["run"] == run) for run in range(1, args.runs + 1))
     return 0 if worst >= args.min_pass else 1
 
