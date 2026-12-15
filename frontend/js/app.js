@@ -2414,8 +2414,15 @@ function plotlyLayout(spec, view) {
     layout.yaxis = { ...layout.yaxis, fixedrange: true };
   }
   if (view === 'pie') {
-    layout.margin = { l: 24, r: 24, t: spec.page ? 16 : 56, b: 24 };
+    // Legend beside the donut on wide screens, under it on a phone; the chart grows to fit it rather than scroll.
+    const narrow = window.innerWidth < 640;
+    const legendHeight = spec.data.length * 22;
+    layout.margin = { l: 16, r: 16, t: spec.page ? 16 : 56, b: 16 };
     layout.showlegend = true;
+    layout.legend = narrow
+      ? { orientation: 'v', x: 0, xanchor: 'left', y: -0.04, yanchor: 'top', font: { color: muted, size: 12 }, itemclick: false, itemdoubleclick: false }
+      : { orientation: 'v', x: 1, xanchor: 'left', y: 0.5, yanchor: 'middle', font: { color: muted, size: 12 }, itemclick: false, itemdoubleclick: false };
+    layout.height = Math.max(layout.height, narrow ? 260 + legendHeight : legendHeight + 40);
   } else if (view === 'bar') {
     layout.barmode = 'group';
     layout.yaxis = { ...layout.yaxis, autorange: 'reversed' };
@@ -2435,6 +2442,11 @@ function plotlyLayout(spec, view) {
     layout.xaxis = { ...layout.xaxis, rangeslider: { visible: spec.candles.length > 8 } };
   }
   return layout;
+}
+
+// A slice's share of a donut: one decimal, and "<0.1%" for a sliver rather than a long run of digits.
+function shareText(share) {
+  return share > 0 && share < 0.1 ? '<0.1%' : `${share.toFixed(1)}%`;
 }
 
 // A chart value in hover text: rupees in Indian grouping, anything else as a plain number.
@@ -2525,13 +2537,23 @@ function plotlyTraces(spec, view) {
   }));
   // A page chart shows rupees in Indian grouping on hover (Plotly's own format groups in thousands).
   const pageValues = spec.page ? { customdata: spec.data.map(row => chartValueText(row.value, spec.unit)) } : {};
-  if (view === 'pie') return [{
-    type: 'pie', hole: 0.52, labels: spec.data.map(row => row.label),
-    values: spec.data.map(row => row.value), sort: false,
-    textinfo: 'label+percent', textposition: 'outside', automargin: true,
-    ...(spec.page ? { customdata: pageValues.customdata.map(text => [text]) } : {}),
-    hovertemplate: spec.page ? '%{label}<br>%{customdata[0]} (%{percent})<extra></extra>' : '%{label}<br>%{value:,.2f} (%{percent})<extra></extra>',
-  }];
+  if (view === 'pie') {
+    // The legend names every slice with its share; only slices wide enough to hold it show the share inside, so
+    // small slices never need leader lines that cross each other.
+    const total = spec.data.reduce((sum, row) => sum + row.value, 0);
+    const shares = spec.data.map(row => (total ? row.value / total * 100 : 0));
+    const values = spec.page ? pageValues.customdata : spec.data.map(row => chartValueText(row.value, spec.unit));
+    return [{
+      type: 'pie', hole: 0.6, sort: false, direction: 'clockwise',
+      labels: spec.data.map((row, index) => `${row.label}  ${shareText(shares[index])}`),
+      values: spec.data.map(row => row.value),
+      text: shares.map(share => (share >= 6 ? shareText(share) : '')),
+      textinfo: 'text', textposition: 'inside', insidetextorientation: 'horizontal',
+      insidetextfont: { size: 12 }, marker: { line: { color: theme.surface, width: 2 } },
+      customdata: spec.data.map((row, index) => [row.label, values[index], shareText(shares[index])]),
+      hovertemplate: '%{customdata[0]}<br>%{customdata[1]} (%{customdata[2]})<extra></extra>',
+    }];
+  }
   return [{
     type: 'bar', orientation: 'h',
     x: spec.data.map(row => row.value), y: spec.data.map(row => row.label),

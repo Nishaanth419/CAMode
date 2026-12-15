@@ -29,7 +29,8 @@ let currentSub = '';
 
 const ASSET_TYPE_LABELS = {
   MF: 'Mutual funds', IND_STOCK: 'Indian stocks', US_STOCK: 'US stocks', EPF: 'EPF', PPF: 'PPF', NPS: 'NPS',
-  FD: 'Fixed deposits', BONDS: 'Bonds', GOLD: 'Gold', CRYPTO: 'Crypto', REAL_ESTATE: 'Real estate', CASH: 'Cash',
+  FD: 'Fixed deposits', BOND: 'Bonds', BONDS: 'Bonds', GOLD: 'Gold', CRYPTO: 'Crypto', RE: 'Real estate', REAL_ESTATE: 'Real estate',
+  CASH: 'Cash', SA: 'Savings accounts', US_STOCK_WALLET: 'US stock wallet', VEHICLE: 'Vehicles', AIF: 'AIFs', PMS: 'PMS',
 };
 
 function assetTypeLabel(type) {
