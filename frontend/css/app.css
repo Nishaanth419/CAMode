@@ -1351,6 +1351,112 @@ body:not(.route-chat) #right-rail { display: none; }
 [data-entrance="play"] .history-line-draw { stroke-dasharray: 1; animation: line-draw 900ms var(--ease) 150ms both; }
 [data-entrance="play"] .history-area-in { animation: area-in 700ms var(--ease) both; }
 
+/* ── Chat motion (after beautifului.dev's AI-interface primitives) ──
+   Additive only: opacity and transform on the motion tokens, no gradients. Entrances hang on .is-live (made in
+   this visit), so a reopened chat never replays them; .is-streamed answers were watched arriving and skip them. */
+@keyframes pop-in { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: none; } }
+@keyframes letter-wave { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+@keyframes caret-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+/* Thinking: a label whose letters brighten in a wave, and the seconds since the question. */
+/* The label and the time sit inside .typing-indicator, so they undo its dot styling. */
+.typing-indicator .thinking-label {
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  margin-left: 6px;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  color: var(--text-soft);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  animation: none;
+}
+.typing-indicator .thinking-label span {
+  display: inline;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre;
+  animation: letter-wave 1.6s var(--ease) infinite;
+  animation-delay: calc(var(--letter-i, 0) * 90ms);
+}
+.typing-indicator .thinking-time {
+  display: inline;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  animation: none;
+}
+.typing-progress.is-fresh { animation: rise-in var(--dur-fade) var(--ease); }
+
+/* Streaming draft: a caret blinks after the last line the model has written. */
+.message.is-drafting .message-body > :last-child::after,
+.message.is-drafting .message-body:empty::after {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  background: var(--accent);
+  vertical-align: -.15em;
+  content: "";
+  animation: caret-blink 1s step-end infinite;
+}
+
+/* A question pops in from its corner. */
+.message.user.is-live { transform-origin: bottom right; animation: pop-in var(--dur-fade) var(--ease); }
+
+/* A finished answer: no second entrance after a draft; otherwise its blocks rise in one after another. */
+.message.is-streamed { animation: none; }
+.message.is-live:not(.is-streamed):not(.is-drafting) .message-body > * { animation: rise-in var(--dur-move) var(--ease) backwards; }
+.message.is-live:not(.is-streamed):not(.is-drafting) .message-body > :nth-child(2) { animation-delay: 60ms; }
+.message.is-live:not(.is-streamed):not(.is-drafting) .message-body > :nth-child(3) { animation-delay: 120ms; }
+.message.is-live:not(.is-streamed):not(.is-drafting) .message-body > :nth-child(4) { animation-delay: 180ms; }
+.message.is-live:not(.is-streamed):not(.is-drafting) .message-body > :nth-child(5) { animation-delay: 240ms; }
+.message.is-live:not(.is-streamed):not(.is-drafting) .message-body > :nth-child(n+6) { animation-delay: 300ms; }
+
+/* Tool chips on a new answer's trace pop in, staggered; the evidence card pops in when it lands. */
+.message.is-live .chat-trace-tag { animation: pop-in var(--dur-fade) var(--ease) backwards; }
+.message.is-live .chat-trace-tag:nth-child(2) { animation-delay: 60ms; }
+.message.is-live .chat-trace-tag:nth-child(3) { animation-delay: 120ms; }
+.message.is-live .chat-trace-tag:nth-child(n+4) { animation-delay: 180ms; }
+.message.is-live .evidence-card { transform-origin: top left; animation: pop-in var(--dur-move) var(--ease); }
+
+/* Opening an answer's trace: its steps rise in one after another. */
+.chat-trace[open] .timeline-step { animation: rise-in var(--dur-fade) var(--ease) backwards; }
+.chat-trace[open] .timeline-step:nth-child(2) { animation-delay: 40ms; }
+.chat-trace[open] .timeline-step:nth-child(3) { animation-delay: 80ms; }
+.chat-trace[open] .timeline-step:nth-child(4) { animation-delay: 120ms; }
+.chat-trace[open] .timeline-step:nth-child(n+5) { animation-delay: 160ms; }
+
+/* Layout: the empty chat and the suggested questions arrive staggered whenever they are shown. */
+#empty-state:not([hidden]) > * { animation: rise-in var(--dur-move) var(--ease) backwards; }
+#empty-state:not([hidden]) > :nth-child(2) { animation-delay: 80ms; }
+#empty-state:not([hidden]) > :nth-child(n+3) { animation-delay: 160ms; }
+#empty-state:not([hidden]) .feature-card { animation: rise-in var(--dur-move) var(--ease) backwards; }
+#empty-state:not([hidden]) .feature-card:nth-child(1) { animation-delay: 120ms; }
+#empty-state:not([hidden]) .feature-card:nth-child(2) { animation-delay: 180ms; }
+#empty-state:not([hidden]) .feature-card:nth-child(3) { animation-delay: 240ms; }
+#empty-state:not([hidden]) .feature-card:nth-child(n+4) { animation-delay: 300ms; }
+.prompt-rows > li { animation: rise-in var(--dur-move) var(--ease) backwards; }
+.prompt-rows > li:nth-child(2) { animation-delay: 60ms; }
+.prompt-rows > li:nth-child(3) { animation-delay: 120ms; }
+.prompt-rows > li:nth-child(n+4) { animation-delay: 180ms; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 200ms !important;
@@ -1361,6 +1467,9 @@ body:not(.route-chat) #right-rail { display: none; }
   }
   /* Opacity only: no movement for anyone who asked for less of it. */
   @keyframes rise-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop-in { from { opacity: 0; } to { opacity: 1; } }
+  /* The draft caret stays lit instead of blinking. */
+  .message.is-drafting .message-body > :last-child::after, .message.is-drafting .message-body:empty::after { animation: none; }
   @keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes entrance-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes area-in { from { opacity: 0; } to { opacity: 1; } }

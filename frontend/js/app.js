@@ -1807,10 +1807,12 @@ function setLatestAnswer(trace) {
 
 // A question is a quiet block on the right; an answer is text on the canvas with a meta line, the body, its trace and, for the
 // latest answer, follow-up suggestions. ``answer`` marks a real answer (not a notice such as a limit message).
-function addMessage(role, content, trace = [], runId = null, { answer = false } = {}) {
+// ``live`` marks a message made in this visit (it plays the entrance; a reopened chat does not), and ``streamed``
+// an answer whose draft the user already watched arrive (no second entrance).
+function addMessage(role, content, trace = [], runId = null, { answer = false, live = false, streamed = false } = {}) {
   showMessages();
   const div = document.createElement('div');
-  div.className = `message ${role}`;
+  div.className = `message ${role}${live ? ' is-live' : ''}${streamed ? ' is-streamed' : ''}`;
   if (role === 'user') {
     div.innerHTML = `<span class="sr-only">You:</span><div class="message-body">${content}</div>`;
   } else {
@@ -1866,25 +1868,50 @@ function addTypingIndicator() {
   div.innerHTML = `    <div class="message-main">
       <p class="message-meta">${escHtml(answerMeta())}</p>
       <div class="message-body">
-        <div class="typing-indicator" role="status" aria-label="Answering"><span aria-hidden="true">$</span><span aria-hidden="true">$</span><span aria-hidden="true">$</span></div>
+        <div class="typing-indicator" role="status" aria-label="Answering"><span aria-hidden="true">$</span><span aria-hidden="true">$</span><span aria-hidden="true">$</span><span class="thinking-label" aria-hidden="true">${thinkingLetters('Thinking')}</span><span class="thinking-time" aria-hidden="true">0.0s</span></div>
         <p class="typing-progress" aria-live="polite"></p>
       </div>
     </div>`;
   messages.appendChild(div);
+  startThinkingClock(div.querySelector('.thinking-time'));
   scrollToBottom();
   return div;
+}
+
+// The "Thinking" label: one span per letter, so a wave of opacity runs through it without a gradient.
+function thinkingLetters(word) {
+  return [...word].map((letter, i) => `<span style="--letter-i:${i}">${escHtml(letter)}</span>`).join('');
+}
+
+// Seconds since the question was sent, beside the label; stopped when the indicator goes.
+let thinkingClock = 0;
+function startThinkingClock(el) {
+  clearInterval(thinkingClock);
+  if (!el) return;
+  const started = performance.now();
+  thinkingClock = setInterval(() => {
+    if (!el.isConnected) { clearInterval(thinkingClock); return; }
+    el.textContent = `${((performance.now() - started) / 1000).toFixed(1)}s`;
+  }, 100);
 }
 
 // The latest progress line under the typing indicator, repeated in the status pill.
 function setTypingProgress(text) {
   const line = document.querySelector('#typing-indicator .typing-progress');
-  if (line) line.textContent = text;
+  if (line && line.textContent !== text) {
+    line.textContent = text;
+    // Each new line rises in: drop the class, force a reflow, add it back to restart the animation.
+    line.classList.remove('is-fresh');
+    void line.offsetWidth;
+    line.classList.add('is-fresh');
+  }
   setStatus('loading', text);
 }
 
 function removeTypingIndicator() {
   const el = document.getElementById('typing-indicator');
   if (el) el.remove();
+  clearInterval(thinkingClock);
 }
 
 // Broker display names by id for progress lines ("Asking Zerodha…"), from the broker lists already loaded (the
@@ -1898,7 +1925,8 @@ function brokerNamesById() {
 // The answer as the model writes it (`delta` events): plain markdown in its own message, repainted at most once per
 // frame, with no charts or code until the final answer replaces it. `reset` throws the draft away and shows the
 // typing indicator again (a retry, or the model went on to call tools).
-const chatDraft = { div: null, text: '', frame: 0 };
+// `shown` records whether the last dropped draft was on screen, so the final answer skips its entrance.
+const chatDraft = { div: null, text: '', frame: 0, shown: false };
 
 function paintDraft() {
   chatDraft.frame = 0;
@@ -1909,7 +1937,7 @@ function paintDraft() {
 function dropDraft() {
   if (chatDraft.frame) cancelAnimationFrame(chatDraft.frame);
   if (chatDraft.div) chatDraft.div.remove();
-  Object.assign(chatDraft, { div: null, text: '', frame: 0 });
+  Object.assign(chatDraft, { div: null, text: '', frame: 0, shown: Boolean(chatDraft.div) });
 }
 
 function showDraft(name, data) {
@@ -1921,7 +1949,8 @@ function showDraft(name, data) {
   if (typeof data?.text !== 'string') return;
   if (!chatDraft.div) {
     removeTypingIndicator();
-    chatDraft.div = addMessage('assistant', '');
+    chatDraft.div = addMessage('assistant', '', [], null, { live: true });
+    chatDraft.div.classList.add('is-drafting');
   }
   chatDraft.text += data.text;
   if (!chatDraft.frame) chatDraft.frame = requestAnimationFrame(paintDraft);
@@ -1932,7 +1961,9 @@ async function renderChatAnswer({ text, trace, runId, questionsRemaining, credit
   if (questionsRemaining !== null && questionsRemaining !== undefined) updateQuestionsLeft(Number(questionsRemaining));
   if (creditsRemaining !== null && creditsRemaining !== undefined) updateCreditsLeft(Number(creditsRemaining));
   removeTypingIndicator();
-  const msgDiv = addMessage('assistant', '', Array.isArray(trace) ? trace : [], runId ?? null, { answer: true });
+  const msgDiv = addMessage('assistant', '', Array.isArray(trace) ? trace : [], runId ?? null,
+    { answer: true, live: true, streamed: chatDraft.shown });
+  chatDraft.shown = false;
   const bodyDiv = msgDiv.querySelector('.message-body');
   const rawText = String(text ?? '');
   bodyDiv.innerHTML = rawText.trim() === ''
@@ -2021,7 +2052,8 @@ async function sendMessage(text) {
   setBusy(true);
   setStatus('loading', 'Thinking…');
 
-  addMessage('user', escHtml(text).replace(/\n/g, '<br>'));
+  chatDraft.shown = false;
+  addMessage('user', escHtml(text).replace(/\n/g, '<br>'), [], null, { live: true });
   userInput.value = '';
   autoResize();
 
@@ -2068,7 +2100,7 @@ async function sendMessage(text) {
       const saved = await waitForSavedAnswer(chatId, text, sinceUpdatedAt);
       if (saved) {
         removeTypingIndicator();
-        addMessage('assistant', renderMarkdown(saved.content), saved.trace || [], saved.runId, { answer: true });
+        addMessage('assistant', renderMarkdown(saved.content), saved.trace || [], saved.runId, { answer: true, live: true });
         createdChatId = null;
         await refreshChats().catch(() => {});
         return;
