@@ -1,0 +1,59 @@
+# Optional: stream every change to the database to Cloudflare R2 with Litestream (seconds of data at risk instead
+# of a day). Add it to COMPOSE_FILE in deploy/.env and set the LITESTREAM_* values there:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.image.yml:docker-compose.caddy.yml:docker-compose.litestream.yml
+# Setup, restore drill and owner steps: docs/hosting.md, "Continuous replication (Litestream)".
+#
+# Only ${CA_MODE_HOME}/data is mounted, never ${CA_MODE_HOME}/key: the master key is never replicated.
+# The R2 keys reach this container only; the app never sees them.
+services:
+  litestream:
+    # 0.5.18, pinned by digest (Litestream's config format changes between versions; check deploy/litestream.yml
+    # against the new version's docs before changing this line).
+    image: litestream/litestream:0.5.18@sha256:513bff62a88fc0c86c73d27333c41c54c89fe890a7c32a551600adff9309b11b
+    restart: unless-stopped
+    command: ["replicate", "-config", "/etc/litestream.yml"]
+    # The app's user (uid 10001): the data folder is 0700 and Litestream writes beside the database
+    # (.codemode.sqlite3-litestream, and the -wal/-shm files when it checkpoints).
+    user: "10001:10001"
+    environment:
+      LITESTREAM_ACCESS_KEY_ID: ${LITESTREAM_ACCESS_KEY_ID:?set LITESTREAM_ACCESS_KEY_ID in deploy/.env}
+      LITESTREAM_SECRET_ACCESS_KEY: ${LITESTREAM_SECRET_ACCESS_KEY:?set LITESTREAM_SECRET_ACCESS_KEY in deploy/.env}
+      LITESTREAM_BUCKET: ${LITESTREAM_BUCKET:?set LITESTREAM_BUCKET in deploy/.env}
+      LITESTREAM_ENDPOINT: ${LITESTREAM_ENDPOINT:?set LITESTREAM_ENDPOINT in deploy/.env}
+      LITESTREAM_PATH: ${LITESTREAM_PATH:-codemode}
+      LITESTREAM_REGION: ${LITESTREAM_REGION:-auto}
+    volumes:
+      - ./litestream.yml:/etc/litestream.yml:ro
+      - ${CA_MODE_HOME:-/srv/ca-mode}/data:/data
+    # The app creates the database; Litestream waits for it.
+    depends_on:
+      - app
+    # Small on the 1 GB server: Litestream itself uses a few tens of MB.
+    mem_limit: 256m
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # Not a running service: deploy/offsite-backups.sh runs it (`docker compose run --rm offsite ...`) to copy the
+  # verified daily backups to the same bucket under daily/, with the same keys. Backups are mounted read-only.
+  offsite:
+    image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    profiles: ["tools"]
+    user: "10001:10001"
+    environment:
+      HOME: /tmp
+      RCLONE_CONFIG: /dev/null
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: ${OFFSITE_RCLONE_PROVIDER:-Cloudflare}
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${LITESTREAM_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${LITESTREAM_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG_R2_ENDPOINT: ${LITESTREAM_ENDPOINT:-}
+      RCLONE_CONFIG_R2_REGION: ${LITESTREAM_REGION:-auto}
+      # R2 refuses rclone's bucket-creation check on a token scoped to one bucket.
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+    volumes:
+      - ${CA_MODE_HOME:-/srv/ca-mode}/backups:/backups:ro
+    mem_limit: 256m

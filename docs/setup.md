@@ -25,12 +25,12 @@ flowchart LR
 ## Requirements
 
 - Docker Desktop, or Python 3.12 or newer
-- [Ollama](https://ollama.com/download) and about 13 GB of disk and 16 GB of memory for the local model, or an OpenAI or Groq API key
+- [Ollama](https://ollama.com/download) and about 13 GB of disk and 16 GB of memory for the local model, or an OpenRouter, OpenAI or Groq API key
 - An INDmoney account to use Portfolio Analyzer
 
 ## Configure
 
-Copy the example environment file. It uses the local model (see [Use the local model](#use-the-local-model)); add an OpenAI or Groq key only if you want a cloud model too:
+Copy the example environment file. It uses the local model (see [Use the local model](#use-the-local-model)); add an OpenRouter, OpenAI or Groq key only if you want a cloud model too (a hosted copy uses OpenRouter with OpenAI as the backup, `deploy/app.env.example`):
 
 ```bash
 cp .env.example .env
@@ -43,17 +43,23 @@ cp .env.example .env
 | `OLLAMA_TIMEOUT_SECONDS` | `300` | How long to wait for a local answer |
 | `OLLAMA_ROUTER_TIMEOUT_SECONDS` | `30` | How long the local request classifier may take (then the keyword rules decide) |
 | `MODEL_CONCURRENCY` | `OLLAMA_NUM_PARALLEL`, else `1` | Ollama calls in flight at once; the rest queue (`app/model_gate.py`) |
+| `MODEL_CONCURRENCY_OPENROUTER`, `MODEL_CONCURRENCY_OPENAI`, `MODEL_CONCURRENCY_GROQ` | `4` | That cloud provider's calls in flight at once; each provider has its own queue |
 | `MODEL_QUEUE_SECONDS` | `20` | How long a new question waits for a free model slot before the chat says the assistant is busy (`503`) |
 | `CHAT_DEADLINE_SECONDS` | `240` | The whole answer's time budget; streamed answers keep the connection alive, so only a non-streamed request needs it below the proxy's timeout (`504` when spent) |
+| `OPENROUTER_API_KEY` | – | Enables OpenRouter |
+| `OPENROUTER_MODEL` | `openai/gpt-oss-120b` | OpenRouter model |
+| `OPENROUTER_PROVIDER_ORDER` | – | Comma-separated OpenRouter hosts to try in order (e.g. `Groq,Cerebras`) |
+| `OPENROUTER_DATA_COLLECTION` | `deny` | `deny` sends requests only to hosts that keep no prompts, as the privacy notice says |
 | `OPENAI_API_KEY` | – | Enables OpenAI |
-| `OPENAI_MODEL` | `gpt-4o` | OpenAI model |
+| `OPENAI_MODEL` | `gpt-4o` | OpenAI model; the examples set `gpt-5.4-mini` |
 | `GROQ_API_KEY` | – | Enables Groq |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq model |
-| `OPENAI_BASE_URL`, `GROQ_BASE_URL` | provider default | OpenAI-compatible endpoint override |
-| `AI_PROVIDER` | `ollama` | Provider selected when the app opens (`ollama`, `openai` or `groq`) |
+| `OPENROUTER_BASE_URL`, `OPENAI_BASE_URL`, `GROQ_BASE_URL` | provider default | OpenAI-compatible endpoint override |
+| `AI_PROVIDER` | `ollama` | Provider selected when the app opens (`ollama`, `openrouter`, `openai` or `groq`) |
+| `AI_FALLBACK_PROVIDER` | – | Provider that writes the answer when the selected one is down, out of credits, refuses its key or is not set up (after one retry); never on a refusal or a busy queue |
 | `REQUEST_ROUTER` | `model` | How each message is classified before answering: `model` (an AI call) or `keywords` (offline rules) |
-| `OLLAMA_ROUTER_MODEL`, `OPENAI_ROUTER_MODEL`, `GROQ_ROUTER_MODEL` | the chat model | Model for that classification; a smaller one is cheaper and faster |
-| `GROQ_INPUT_TOKEN_BUDGET` | `5600` | Groq input budget; older chat history is dropped to fit |
+| `OLLAMA_ROUTER_MODEL`, `OPENROUTER_ROUTER_MODEL`, `OPENAI_ROUTER_MODEL`, `GROQ_ROUTER_MODEL` | the chat model | Model for that classification; a smaller one is cheaper and faster |
+| `GROQ_INPUT_TOKEN_BUDGET` | `5600` | Groq input budget; older chat history is dropped to fit. The free tier (8K tokens a minute) cannot fit the general agent's prompt and tools, so Portfolio Analyzer on Groq needs a paid tier and a larger budget |
 | `GROQ_COMPLETION_TOKEN_LIMIT` | `1200` | Groq answer length limit |
 | `MCP_SERVER_URL` | `https://mcp.indmoney.com/mcp` | INDmoney MCP endpoint |
 | `APP_ORIGIN` | request host | Public address used for the INDmoney and Google OAuth callbacks |

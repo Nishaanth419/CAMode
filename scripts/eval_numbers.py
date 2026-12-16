@@ -102,6 +102,7 @@ def main() -> int:
     parser.add_argument("--min-pass", type=int, default=len(CASES) - 1)
     args = parser.parse_args()
     os.environ.setdefault("REQUEST_ROUTER", "keywords")  # Measure answers, not routing; halves the calls.
+    os.environ["AI_FALLBACK_PROVIDER"] = ""  # Measure the provider asked for, never its fallback.
     passed = asyncio.run(main_async(args.provider, args.delay))
     return 0 if passed >= args.min_pass else 1
 

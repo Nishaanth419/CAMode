@@ -1,0 +1,9 @@
+[Unit]
+Description=Scan CA Mode's log for failure spikes every 15 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

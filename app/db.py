@@ -169,6 +169,23 @@ _SCHEMA = """
         views INTEGER NOT NULL,
         PRIMARY KEY (day, route)
     );
+    -- One anonymous row per chat answer for the admin page (answer_metrics.py): day, outcome, provider, duration and
+    -- token counts only. No profile, chat, question, answer or time of day; a random id, so the order rows were
+    -- added in cannot be matched against other tables.
+    CREATE TABLE IF NOT EXISTS answer_metrics (
+        id TEXT PRIMARY KEY,
+        day TEXT NOT NULL,
+        agent_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        error_code TEXT,
+        provider TEXT,
+        failed_over INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER,
+        model_calls INTEGER,
+        prompt_tokens INTEGER,
+        completion_tokens INTEGER
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS answer_metrics_by_day ON answer_metrics(day);
     -- Company and fund-house logos, shared by every profile (logos.py): a key and a fetch
     -- outcome only, no profile data.
     CREATE TABLE IF NOT EXISTS logos (

@@ -148,7 +148,7 @@ flowchart LR
 
 ## Limits for a shared copy
 
-A copy on one computer has no limits. Before opening a hosted copy to other people, turn these on so one person or bot cannot monopolise the model (one Mac running Ollama answers one question at a time) or run up OpenAI or Groq costs. Each is independent and off unless set.
+A copy on one computer has no limits. Before opening a hosted copy to other people, turn these on so one person or bot cannot monopolise the model (one Mac running Ollama answers one question at a time) or run up OpenRouter, OpenAI or Groq costs. Each is independent and off unless set.
 
 ```mermaid
 flowchart LR

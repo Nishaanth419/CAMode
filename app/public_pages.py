@@ -198,7 +198,7 @@ def admin_page() -> str:
         body=body,
         is_indexable=False,
         is_wide=True,
-        head='  <link rel="stylesheet" href="/css/admin.css?v=3" />\n  <script src="/js/admin.js?v=5" defer></script>\n',
+        head='  <link rel="stylesheet" href="/css/admin.css?v=3" />\n  <script src="/js/admin.js?v=6" defer></script>\n',
     )
 
 

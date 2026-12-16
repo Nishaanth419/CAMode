@@ -9,7 +9,7 @@ request, so removing it ends that admin's access at once; a session lasts ``SESS
 
 The page shows only what the database holds outside the sealed history: names, Google email addresses,
 plans, today's question counts, consent, whether INDmoney is connected, snapshot, sign-in and last-seen times,
-and PIN lockouts. No admin route opens chats, goals, decisions, profile details or snapshot contents.
+PIN lockouts, and the anonymous per-answer figures in ``answer_metrics`` (counts, failures, times, providers, tokens). No admin route opens chats, goals, decisions, profile details or snapshot contents.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import os
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
-from . import accounts, backup, credits, limits, model_gate, page_views, plans, privacy, unlock, users, vault
+from . import accounts, answer_metrics, backup, credits, limits, model_gate, page_views, plans, privacy, unlock, users, vault
 from .db import connect_db
 
 ADMIN_COOKIE: Final = "ca_admin"
@@ -193,6 +193,8 @@ def overview(*, now: datetime) -> dict[str, Any]:
         # In memory since the last restart: the model queue and when each provider last answered successfully.
         "model": model_gate.status(),
         "pageViews": {"days": PAGE_VIEW_DAYS, "byPage": page_views.totals(views)},
+        # Anonymous rows, one per answer in a profile that saves history (answer_metrics.py); no PIN needed.
+        "answers": answer_metrics.stats(today=now.astimezone(limits.SNAPSHOT_TIMEZONE).date()),
         "profiles": rows,
     }
 

@@ -175,6 +175,14 @@ test('a long trace says how many steps were left out and counts them in the tota
   assert.match(trace.renderChatTrace(steps), /How this answer was made · 13 steps/);
 });
 
+test('a model retry and a provider failover are named', () => {
+  const retried = trace.chatStepView({ kind: 'retry', status: 'completed', reason: 'model_retry', detail: 'groq answered HTTP 429' });
+  assert.match(retried.purpose, /sent once more/);
+  const failover = trace.chatStepView({ kind: 'retry', status: 'completed', reason: 'provider_failover', detail: 'Groq failed' });
+  assert.match(failover.purpose, /backup provider/);
+  assert.equal(failover.summary, 'Groq failed');
+});
+
 test('retries, checks, tokens and tool error kinds have their own rows', () => {
   const retry = trace.chatStepView({ kind: 'retry', status: 'completed', reason: 'goal_calculator', detail: 'goal figures written without the calculator' });
   assert.equal(retry.title, 'Ask the model again');

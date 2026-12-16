@@ -1,0 +1,10 @@
+[Unit]
+Description=Report that %i failed
+
+[Service]
+Type=oneshot
+# Like ca-mode-update-failed.service, for the other CA Mode units (OnFailure=ca-mode-alert@%n.service): a line in the
+# journal and, when CA_MODE_ALERT_URL is set in the deploy folder's .env, a plain-text POST (an ntfy.sh topic works).
+EnvironmentFile=-/srv/ca-mode/app/.env
+# $$ is a literal $ for the shell (systemd would expand a single one itself).
+ExecStart=/bin/sh -c 'msg="CA Mode: %i failed on $$(hostname) at $$(date -Is); see journalctl -u %i"; logger -p user.err -t ca-mode "$$msg"; if [ -n "$${CA_MODE_ALERT_URL:-}" ]; then curl -fsS -m 10 -d "$$msg" "$${CA_MODE_ALERT_URL}" >/dev/null || logger -p user.err -t ca-mode "could not send the alert"; fi'
