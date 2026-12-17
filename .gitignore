@@ -22,3 +22,9 @@ deploy/app.env
 # Wrangler's local secrets (cloudflare/, worker/ experiments).
 .dev.vars
 .wrangler/
+
+# Lint, type-check and coverage caches.
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
