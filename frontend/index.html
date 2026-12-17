@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=82" />
+  <link rel="stylesheet" href="/css/app.css?v=83" />
   <script src="/js/boot.js?v=2"></script>
   <script src="https://cdn.plot.ly/plotly-4.1.1.min.js" integrity="sha384-AFNp2MtSm5/oZbEs/J19F/Ah57MEiVsoed8nE3fq2Wnccdl1u/EkyJ9XKKU8rt7+" crossorigin="anonymous" charset="utf-8" defer></script>
   <script src="/js/demo.js?v=6" defer></script>
@@ -230,7 +230,7 @@
             <button class="agent-option" type="button" data-agent="finance" aria-pressed="false" title="General finance questions">Finance Agent</button>
             <button class="agent-option" type="button" data-agent="portfolio" aria-pressed="false" title="Questions about the holdings at your connected brokers">Portfolio Analyzer</button>
           </div>
-          <label class="model-picker" id="model-picker">
+          <label class="model-picker" id="model-picker" hidden>
             <span id="model-label" class="model-label">Loading…</span><svg class="model-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             <select id="provider-picker" class="provider-picker" aria-label="Choose the AI model" disabled>
               <option>Loading…</option>

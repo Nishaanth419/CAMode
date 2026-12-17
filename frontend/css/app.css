@@ -717,7 +717,7 @@ html.sidebar-closed #sidebar .account-trigger { gap: 0; }
   grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   grid-template-areas:
     "input input input input input"
-    "agent model . hint send";
+    "agent . . hint send";
   align-items: center;
   gap: 10px 8px;
   padding: 12px 12px 10px 16px;
@@ -766,6 +766,7 @@ html.sidebar-closed #sidebar .account-trigger { gap: 0; }
 :root[data-theme="dark"] .model-picker { border-color: var(--border); }
 .model-picker:hover { color: var(--text); }
 .model-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.model-picker[hidden] { display: none; }
 .model-picker.is-disabled { cursor: not-allowed; opacity: .6; }
 .model-caret { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .provider-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; appearance: none; }
@@ -1243,7 +1244,7 @@ body:not(.route-chat) #right-rail { display: none; }
   .composer {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      "agent model"
+      "agent agent"
       "input send";
     gap: 8px;
     padding: 0;
