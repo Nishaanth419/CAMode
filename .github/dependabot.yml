@@ -1,0 +1,48 @@
+# Weekly dependency updates. Minor and patch bumps arrive as one grouped pull request per ecosystem;
+# major bumps arrive one per pull request, since they may need code changes. Security updates are
+# separate and immediate (enable "Dependabot security updates" in the repository settings).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build(deps)
+    groups:
+      python-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Bumps the digest-pinned python:3.12-slim base image in the Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build(docker)
+    groups:
+      docker-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Stay on Python 3.12 (CI, the image and .python-version); move all three together by hand.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]

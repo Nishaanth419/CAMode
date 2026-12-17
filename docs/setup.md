@@ -132,7 +132,7 @@ docker compose down      # stop
 ## Run with Python
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv   # or: uv venv --python 3.12 (CI and the image use 3.12; see .python-version)
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 uvicorn --env-file .env app.main:app --host 127.0.0.1 --port 8003
