@@ -833,6 +833,18 @@ def test_broker_stock_rows_carry_their_ticker_and_funds_do_not():
     assert generic[0]["ticker"] == "SBIN" and generic[0]["investment_code"] == "INE062A01020"
 
 
+def test_kite_stock_rows_carry_the_day_change_and_funds_leave_it_missing():
+    stocks = brokers.normalise_kite("portfolio", kite.HOLDINGS)
+    funds = brokers.normalise_kite("mutual_funds", kite.MF_HOLDINGS)
+    # ACMEBANK: 12 shares (10 + 2 T1) x 1.25; SAMPLEIT: 5 x 10.5.
+    assert [row["one_day_change"] for row in stocks] == ["15.00", "52.5"]
+    assert all("one_day_change" not in row for row in funds)
+    holdings = brokers.rows_view(stocks + funds)["holdings"]
+    assert sorted((h["name"], h["one_day_change_inr"]) for h in holdings if h["one_day_change_inr"] is not None) == [
+        ("ACMEBANK", 15.0), ("SAMPLEIT", 52.5)]
+    assert next(h for h in holdings if h["asset_type"] == "MF")["one_day_change_inr"] is None
+
+
 def test_broker_holdings_get_logos_by_ticker(monkeypatch):
     from app import logos
 

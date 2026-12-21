@@ -121,6 +121,13 @@ def _with_ticker(row: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+def _with_day_change(row: dict[str, Any], units: Decimal, per_unit: Decimal | None) -> dict[str, Any]:
+    """Adds the row's ``one_day_change`` (units x the per-unit move since the previous close) when it is known."""
+    if per_unit is not None:
+        row["one_day_change"] = str(units * per_unit)
+    return row
+
+
 def normalise_kite(tool: str, items: list[Any]) -> list[dict[str, Any]]:
     """Kite holdings items (``portfolio`` / ``mutual_funds`` with ``mode=holdings``, formerly ``get_holdings`` /
     ``get_mf_holdings``) as ``networth_holdings`` rows (the CAS layout).
@@ -142,11 +149,13 @@ def normalise_kite(tool: str, items: list[Any]) -> list[dict[str, Any]]:
         if units <= 0:
             continue
         average, last = _number(item.get("average_price")), _number(item.get("last_price"))
-        rows.append(_with_ticker(cas._row(
+        # Kite's day_change is per share (last_price - close_price, the previous session's close); funds have none.
+        per_unit = _number(item.get("day_change")) if asset_type == "IND_STOCK" else None
+        rows.append(_with_day_change(_with_ticker(cas._row(
             name, code, asset_type, "Zerodha", units, last,
             None if last is None else units * last,  # type: ignore[arg-type] - cas._row keeps None as missing
             None if average is None else units * average,
-        ), item))
+        ), item), units, per_unit))
     return rows
 
 
@@ -180,6 +189,7 @@ _CODE_KEYS: Final = ("isin", "tradingsymbol", "symbol", "security_id", "instrume
 _QUANTITY_KEYS: Final = ("quantity", "qty", "holding_qty", "total_qty", "units", "available_qty")
 _AVERAGE_KEYS: Final = ("average_price", "avg_price", "costPrice", "average_cost")
 _LAST_KEYS: Final = ("last_price", "ltp", "lastTradedPrice", "close_price")
+_PREVIOUS_CLOSE_KEYS: Final = ("close_price", "prev_close", "previous_close", "prevClose", "previousClose")
 _VALUE_KEYS: Final = ("market_value", "current_value", "marketVal")
 
 
@@ -219,11 +229,15 @@ def normalise_generic(broker_name: str) -> Callable[[str, list[Any]], list[dict[
             value = _first_number(item, _VALUE_KEYS)
             if value is None and last is not None:
                 value = units * last
-            rows.append(_with_ticker(cas._row(
+            # The day's move needs a traded price and the previous close (close_price alone is only a price).
+            traded = _first_number(item, _LAST_KEYS[:-1])
+            previous = _first_number(item, _PREVIOUS_CLOSE_KEYS)
+            per_unit = traded - previous if traded is not None and previous is not None else None
+            rows.append(_with_day_change(_with_ticker(cas._row(
                 None if name is None else str(name), None if code is None else str(code), asset_type, broker_name,
                 units, last, value,  # type: ignore[arg-type] - cas._row keeps None as missing
                 None if average is None else units * average,
-            ), item))
+            ), item), units, per_unit))
         if items and not readable:
             raise BrokerDataError(f"{broker_name}'s holdings layout is not recognised yet.")
         return rows
