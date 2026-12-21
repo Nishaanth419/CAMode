@@ -722,6 +722,16 @@ def test_generic_normaliser_reads_common_layouts_in_decimal():
     assert all(row["broker"] == "Acme Broker" and row["asset_type"] == "IND_STOCK" for row in rows)
 
 
+def test_generic_normaliser_reads_the_day_change_from_a_traded_price_and_the_previous_close():
+    rows = NORMALISE("get_holdings", [
+        {"symbol": "ACME", "quantity": 4, "ltp": "105", "prev_close": "100"},
+        {"symbol": "BETA", "quantity": 2, "close_price": "50"},  # a close price alone is no move
+        {"symbol": "GAMMA", "quantity": 3, "last_price": "10"},
+    ])
+    assert rows[0]["one_day_change"] == "20"
+    assert "one_day_change" not in rows[1] and "one_day_change" not in rows[2]
+
+
 def test_generic_normaliser_marks_mutual_fund_tools_and_keeps_missing_prices_missing():
     rows = NORMALISE("get_mutual_fund_holdings", [{"fund": "Fund X", "units": "4", "isin": "INF1"}])
     assert rows[0]["asset_type"] == "MF" and rows[0]["unit_price"] is None and rows[0]["market_value"] is None
