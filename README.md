@@ -60,13 +60,55 @@ The step-by-step flow, with every check and limit, is in [How it works](docs/how
 
 ## Quick start
 
+**You need:**
+
+- Docker Desktop, or Python 3.12, 3.13 or 3.14 (the pinned packages do not install on 3.15 yet)
+- [Ollama](https://ollama.com/download), with about 13 GB of disk and 16 GB of memory for the local model (or an OpenAI or Groq API key instead)
+- An INDmoney account, only for Portfolio Analyzer
+
+**1. Get the code and create your settings file**
+
 ```bash
+git clone https://github.com/Nishaanth419/CAMode.git
+cd CAMode
 cp .env.example .env
-ollama pull gpt-oss:20b && ollama create ca-mode -f ollama/Modelfile
-docker compose up --build -d          # or: uvicorn --env-file .env app.main:app --host 127.0.0.1 --port 8003
 ```
 
-Open [http://localhost:8003](http://localhost:8003), create a profile, accept the privacy notice and connect INDmoney. Details are in [Setup and first run](docs/setup.md).
+**2. Set up a model**
+
+With Ollama running, download the model and build CA Mode's version of it. `.env` already points at it:
+
+```bash
+ollama pull gpt-oss:20b
+ollama create ca-mode -f ollama/Modelfile
+```
+
+To use a cloud model instead, skip those commands and edit `.env`: clear the model name so the line reads `OLLAMA_MODEL=`, set `AI_PROVIDER` to `openai` or `groq`, and fill in `OPENAI_API_KEY` or `GROQ_API_KEY`. Your questions, and any portfolio data used to answer them, are then sent to that provider.
+
+**3. Start the app, with Docker or Python**
+
+With Docker:
+
+```bash
+docker compose up --build -d
+```
+
+With Python (if `python3 --version` shows 3.15, use `python3.14` in the first command):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+uvicorn --env-file .env app.main:app --host 127.0.0.1 --port 8003
+```
+
+**4. Open [http://localhost:8003](http://localhost:8003)**
+
+Create a profile with a PIN, write down the recovery code (it is shown once, and is the only way back into your saved history if you forget the PIN), and accept the privacy notice. Connect INDmoney to use Portfolio Analyzer.
+
+To look around first, open [http://localhost:8003/?demo](http://localhost:8003/?demo): it shows a made-up portfolio with recorded answers and needs no sign-in.
+
+Every setting, a smaller model for Macs with less memory, and upgrade steps are in [Setup and first run](docs/setup.md). If something fails, see [Troubleshooting](docs/development.md#troubleshooting).
 
 ## Documentation
 
