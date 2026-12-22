@@ -24,7 +24,7 @@ flowchart LR
 
 ## Requirements
 
-- Docker Desktop, or Python 3.12 or newer
+- Docker Desktop, or Python 3.12, 3.13 or 3.14 (the pinned packages do not install on 3.15 yet)
 - [Ollama](https://ollama.com/download) and about 13 GB of disk and 16 GB of memory for the local model, or an OpenAI or Groq API key
 - An INDmoney account to use Portfolio Analyzer
 
@@ -130,6 +130,8 @@ docker compose down      # stop
 ```
 
 ## Run with Python
+
+If `python3 --version` shows 3.15, use `python3.14` in the first command:
 
 ```bash
 python3 -m venv .venv
