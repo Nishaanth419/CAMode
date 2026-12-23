@@ -12,7 +12,7 @@ Module descriptions are in each module's docstring (`app/*.py`); cross-module de
 
 ### Development Setup
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv   # or: uv venv --python 3.12 (CI and the image use 3.12; see .python-version)
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 cp .env.example .env   # add OPENAI_API_KEY or GROQ_API_KEY
@@ -38,13 +38,17 @@ python -m pytest tests/test_users.py -q
 python -m pytest tests/test_agent.py::test_finance_agent_blocks_net_worth_code_requests_before_provider_call -q
 
 python -m compileall -q app tests
+ruff check .                     # lint; baseline of older findings in pyproject.toml
+mypy                             # type check; strict module list in pyproject.toml
+pip-audit -r requirements.txt    # dependency vulnerabilities
 for file in frontend/js/*.js; do node --check "$file"; done
 node --test tests/js/*.test.js
 python -m scripts.eval_tasks   # task contracts on scripted replies, offline
 python -m scripts.eval_workflows   # the general agent on scripted replies and fake INDmoney, offline
+python -m scripts.smoke https://<host>   # smoke test a running copy (CI: staging after each :main, production after a promotion)
 
-# GitHub Actions runs all of these
-python -m compileall -q app tests && python -m pytest -q
+# GitHub Actions runs all of these (plus coverage >= 94%, gitleaks, hadolint, a Trivy image scan and CodeQL)
+python -m compileall -q app tests && python -m pytest -q --cov=app --cov-fail-under=94
 ```
 
 ## Traps and invariants (not visible from the code)
@@ -72,6 +76,7 @@ python -m compileall -q app tests && python -m pytest -q
 - `AGENT_GRAPH_ENABLED` is forced false in `conftest.py` and `scripts/eval_tasks.py` (they script the previous loop).
 
 **Hosting and frontend**
+- Production runs `:prod`, moved only by `promote.yml` to a digest staging's smoke test recorded; staging runs `:main`. Production deploys only inside `CA_MODE_DEPLOY_WINDOW` (`update.sh --check-window`).
 - `deploy/` changes are not shipped by the image: list the operator's manual steps in `docs/hosting.md` "Upgrading an existing server". Probes: use `/healthz` for rollbacks, never `/readyz` (a sleeping Mac must not roll back). One worker only (`db.claim_single_process`).
 - Bump the `?v=` cache-busters in `frontend/index.html` and `CACHE_NAME` in `frontend/sw.js` with every frontend asset change; the CSP blocks inline handlers. Update `TAX_RULES` (`finance.js`) and its test after each budget.
 
