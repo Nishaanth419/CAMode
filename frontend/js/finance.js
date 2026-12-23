@@ -600,30 +600,35 @@
     return [...counts].map(([type, count]) => ({ type, count }));
   }
 
-  // Largest first; a missing figure sorts last, never as zero.
+  // Largest first, or smallest first when reversed; a missing figure sorts last either way, never as zero.
   function byFigure(key) {
-    return (a, b) => {
+    return (a, b, reversed) => {
       const x = a[key];
       const y = b[key];
       if (Number.isFinite(x) !== Number.isFinite(y)) return Number.isFinite(x) ? -1 : 1;
-      return Number.isFinite(x) ? y - x : 0;
+      if (!Number.isFinite(x)) return 0;
+      return reversed ? x - y : y - x;
     };
   }
   const HOLDING_SORTS = {
     value: byFigure('current_value_inr'),
+    invested: byFigure('invested_inr'),
     pnl: byFigure('pnl_inr'),
     pnlPct: byFigure('pnl_pct'),
+    share: byFigure('share_of_portfolio_pct'),
     day: byFigure('one_day_change_inr'),
-    name: (a, b) => String(a.name || a.code || '').localeCompare(String(b.name || b.code || '')),
+    // A to Z, or Z to A when reversed.
+    name: (a, b, reversed) => String(a.name || a.code || '').localeCompare(String(b.name || b.code || '')) * (reversed ? -1 : 1),
   };
 
   // The rows a holdings table shows: one asset type (or ALL), matching the search in name, code or broker.
-  function filterHoldings(rows, { type = 'ALL', query = '', sort = 'value' } = {}) {
+  function filterHoldings(rows, { type = 'ALL', query = '', sort = 'value', reversed = false } = {}) {
+    const compare = HOLDING_SORTS[sort] || HOLDING_SORTS.value;
     const needle = String(query).trim().toLowerCase();
     return (rows || [])
       .filter((row) => type === 'ALL' || row.asset_type === type)
       .filter((row) => !needle || [row.name, row.code, row.broker].some((value) => String(value || '').toLowerCase().includes(needle)))
-      .sort(HOLDING_SORTS[sort] || HOLDING_SORTS.value);
+      .sort((a, b) => compare(a, b, reversed));
   }
 
   // The status line for a broker in the profile dialog.
