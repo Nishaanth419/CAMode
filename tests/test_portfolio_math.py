@@ -31,6 +31,28 @@ def test_pnl_leaves_out_holdings_without_a_cost_basis(metrics):
     assert any("₹1,30,000.00 have no invested amount" in note for note in metrics["data_notes"])
 
 
+def test_figures_by_type_match_the_overall_pnl(metrics):
+    by_type = portfolio_math.figures_by_type(portfolio_math.all_holdings(indmoney_sample.results()))
+    assert set(by_type) == {"MF", "IND_STOCK", "US_STOCK"}
+    for key in ("holdings_counted", "holdings_excluded", "invested_inr", "current_value_inr", "pnl_inr"):
+        assert sum(item["pnl"][key] for item in by_type.values()) == metrics["pnl"][key]
+    # The stocks' value includes HDFC Bank (no cost reported); their P&L does not.
+    stocks = by_type["IND_STOCK"]
+    assert stocks["pnl"]["holdings_excluded"] == 1
+    assert stocks["totals"]["current_value_inr"] == stocks["pnl"]["current_value_inr"] + 130000.0
+
+
+def test_figures_by_type_without_any_cost_are_missing_not_zero():
+    rows = [{"asset_type": "IND_STOCK", "current_value_inr": 1300.5, "invested_inr": None}]
+    figures = portfolio_math.figures_by_type(rows)["IND_STOCK"]
+    assert figures["totals"] == {"current_value_inr": 1300.5}
+    assert figures["pnl"] == {
+        "basis": "holdings with a reported invested amount", "holdings_counted": 0, "holdings_excluded": 1,
+        "invested_inr": None, "current_value_inr": None, "pnl_inr": None, "pnl_pct": None,
+    }
+    assert portfolio_math.figures_by_type([]) == {}
+
+
 def test_broker_split_and_portfolio_shares(metrics):
     assert [(row["broker"], row["holdings"], row["current_value_inr"], row["share_of_listed_holdings_pct"])
             for row in metrics["by_broker"]] == [

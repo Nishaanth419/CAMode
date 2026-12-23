@@ -58,7 +58,7 @@ flowchart TD
 | `GET /api/brokers/{id}/tools` | The tools the broker's server exposes with `access` (`read`, `not_enabled`, `write`); `{needsConnection: true, tools: []}` when an OAuth broker or INDmoney is not connected. `{id}` may be `indmoney` |
 | `POST /api/brokers/{id}/connect` | Start a login: returns `loginUrl` (Kotak, which takes `{"ucc"}`) or `authorizeUrl` (Zerodha, FYERS, Upstox, Dhan, Groww). `403 {error, brokerLimitReached, limit, connected, pricingUrl}` on the Free plan at 2 brokers |
 | `POST /api/brokers/{id}/verify`, `GET /api/brokers/{id}/status`, `POST /api/brokers/{id}/disconnect` | Kotak QR confirmation; the live login status (polled every 3 s while pending); remove the connection and its saved holdings and history |
-| `GET /api/brokers/{id}/holdings?refresh=`, `GET /api/holdings/combined?refresh=` | One broker's holdings (live with `refresh`, else the saved copy, marked `stale`), and every source with one deduplicated total (`sources`, `combined`) |
+| `GET /api/brokers/{id}/holdings?refresh=`, `GET /api/holdings/combined?refresh=` | One broker's holdings (live with `refresh`, else the saved copy, marked `stale`), and every source with one deduplicated total (`sources`, `combined`); `figures.by_held_type` gives value and P&L per asset type |
 | `GET /auth/brokers/{id}/connect`, `GET /auth/brokers/{id}/callback` | OAuth sign-in for Upstox, Dhan and Groww; failures and the plan limit redirect to `/?brokerError=<id>` or `/?brokerError=limit` |
 | `GET /auth/indmoney/connect`, `GET /auth/indmoney/callback`, `POST /auth/indmoney/disconnect` | INDmoney OAuth |
 | `GET /healthz` | Liveness: the process answers (Docker's healthcheck and deploy rollbacks use it) |
