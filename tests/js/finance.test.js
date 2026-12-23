@@ -457,6 +457,22 @@ test('filterHoldings filters by type and search, and sorts missing figures last'
   assert.deepEqual(names(finance.filterHoldings(rows, { sort: 'name' })), ['Axis Liquid Fund', 'HDFC Bank', 'Infosys']);
   // The caller's list is left in its order.
   assert.deepEqual(names(rows), ['Infosys', 'HDFC Bank', 'Axis Liquid Fund']);
+  // Reversed: smallest first, and a missing figure is still last.
+  assert.deepEqual(names(finance.filterHoldings(rows, { sort: 'value', reversed: true })), ['Infosys', 'Axis Liquid Fund', 'HDFC Bank']);
+  assert.deepEqual(names(finance.filterHoldings(rows, { sort: 'pnl', reversed: true })), ['Axis Liquid Fund', 'Infosys', 'HDFC Bank']);
+  assert.deepEqual(names(finance.filterHoldings(rows, { sort: 'name', reversed: true })), ['Infosys', 'HDFC Bank', 'Axis Liquid Fund']);
+});
+
+test('filterHoldings sorts by invested amount and share', () => {
+  const rows = [
+    { name: 'A', invested_inr: 100, share_of_portfolio_pct: 60 },
+    { name: 'B', invested_inr: null, share_of_portfolio_pct: 10 },
+    { name: 'C', invested_inr: 300, share_of_portfolio_pct: 30 },
+  ];
+  const names = (options) => finance.filterHoldings(rows, options).map((row) => row.name);
+  assert.deepEqual(names({ sort: 'invested' }), ['C', 'A', 'B']);
+  assert.deepEqual(names({ sort: 'invested', reversed: true }), ['A', 'C', 'B']);
+  assert.deepEqual(names({ sort: 'share' }), ['A', 'C', 'B']);
 });
 
 test('brokerStatusLabel never shows an expired login as current', () => {

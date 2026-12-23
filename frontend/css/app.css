@@ -2532,7 +2532,8 @@ body.gate-open #app { visibility: hidden; }
 .holdings-search svg { width: 15px; height: 15px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .holdings-search input { width: 220px; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 12px; }
 .holdings-search input::placeholder { color: var(--text-muted); }
-.holdings-sort { display: flex; align-items: center; gap: 8px; color: var(--text-soft); font-size: 12px; }
+/* Phones only: wider tables sort from their column headers. */
+.holdings-sort { display: none; align-items: center; gap: 8px; color: var(--text-soft); font-size: 12px; }
 .holdings-sort select {
   height: var(--control-h);
   padding: 0 10px;
@@ -2551,6 +2552,15 @@ body.gate-open #app { visibility: hidden; }
 .holdings-table thead th { position: sticky; top: calc(-1 * var(--page-pad-top, 0px)); z-index: 1; padding-top: 14px; padding-bottom: 14px; border-top: 0; background: var(--surface-2); color: var(--text-soft); font-size: 12px; font-weight: 500; }
 .holdings-table tr > :first-child { padding-left: 18px; text-align: left; white-space: normal; }
 .holdings-table tr > :last-child { padding-right: 18px; }
+/* The arrow sits before a right-aligned label, so the label stays over its figures. */
+.column-sort { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: transparent; color: inherit; font-weight: inherit; }
+.holdings-table thead th:first-child .column-sort { flex-direction: row; }
+.column-sort + .column-sort { margin-left: 8px; }
+.column-sort .icon { width: 12px; height: 12px; opacity: 0; }
+.column-sort:hover, .column-sort.is-sorted { color: var(--text); }
+.column-sort:hover .icon, .column-sort:focus-visible .icon { opacity: .5; }
+.column-sort.is-sorted .icon { opacity: 1; }
+.column-sort.is-ascending .icon { transform: rotate(180deg); }
 .holdings-table tbody th { font-weight: inherit; }
 .holdings-table tbody tr { transition: background-color var(--dur-fade) var(--ease); }
 .holdings-table tbody tr:hover { background: var(--surface-2); }
@@ -2635,12 +2645,14 @@ body.gate-open #app { visibility: hidden; }
   .holdings-find { flex-wrap: nowrap; }
   .holdings-search { flex: 1; min-width: 0; }
   .holdings-search input { width: 100%; }
+  .holdings-sort { display: flex; }
   .holdings-sort select { max-width: 8.5rem; }
   .holdings-sort > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .holdings-none { padding: 16px 0; }
   .holdings-scroll { overflow: visible; }
   .holdings-table, .holdings-table tbody { display: block; }
   .holdings-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .column-sort { visibility: hidden; }
   .holdings-table tbody { display: grid; gap: 8px; }
   .holdings-table tbody tr {
     display: grid;

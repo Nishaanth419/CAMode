@@ -348,7 +348,7 @@ document.addEventListener('ca:session-ended', () => {
   latestHoldings = [];
   latestFigures = null;
   document.getElementById('holdings-csv').hidden = true;
-  Object.assign(holdingsView, { type: 'ALL', query: '', sort: 'value' });
+  Object.assign(holdingsView, { type: 'ALL', query: '', sort: 'value', reversed: false });
   reportPoints = [];
   returnsBenchmark = 'nifty50';
   taxFy = null;
@@ -776,7 +776,7 @@ function holdingsTable(holdings, { compact = false } = {}) {
 // One page for every holding: a tab per source (All, INDmoney, then each broker), the selected
 // source's figures, its rows with filters, and the CAS statements card (index.html, app.js).
 // The asset-type filter, search and sort stay while moving between tabs.
-const holdingsView = { type: 'ALL', query: '', sort: 'value' };
+const holdingsView = { type: 'ALL', query: '', sort: 'value', reversed: false };
 // The selected source's rows: the table, its filters and Download CSV read them.
 let latestHoldings = [];
 // The selected source's figures: the cards read them, or the chosen asset type's part of them.
@@ -784,7 +784,17 @@ let latestFigures = null;
 // The largest share in the selected source, so share bars keep their length while filtering.
 let largestShare = 0;
 
-const HOLDING_SORT_LABELS = [['value', 'Value'], ['pnl', 'Gain (₹)'], ['pnlPct', 'Gain (%)'], ['day', '1-day change'], ['name', 'Name']];
+// Sorting is in the column headers; the cards below 640px have none, so they keep this list as a menu.
+const HOLDING_SORT_LABELS = [['value', 'Value'], ['invested', 'Invested'], ['pnl', 'Gain (₹)'], ['pnlPct', 'Gain (%)'], ['share', 'Share'], ['day', '1-day change'], ['name', 'Name']];
+// Each sortable column's header buttons; Gain shows an amount and a percentage, so it sorts by either.
+const HOLDING_COLUMNS = [
+  [['name', 'Holding']],
+  [['value', 'Value']],
+  [['invested', 'Invested']],
+  [['pnl', 'Gain'], ['pnlPct', '%', 'Gain %']],
+  [['share', 'Share']],
+  [['day', '1 day']],
+];
 // Tile colours by asset type; anything else gets the neutral tile.
 const HOLDING_TONES = { MF: 'tone-mf', IND_STOCK: 'tone-stock', US_STOCK: 'tone-us' };
 
@@ -861,6 +871,15 @@ function holdingsFilters(rows) {
     </div>`;
 }
 
+// Names start A to Z and figures largest first; choosing the sorted column again reverses it.
+function holdingsHeader(sorts) {
+  const { sort, reversed } = holdingsView;
+  const active = sorts.some(([key]) => key === sort);
+  const ascending = (sort === 'name') !== reversed;
+  const buttons = sorts.map(([key, label, spoken]) => `<button type="button" class="column-sort${key === sort ? ' is-sorted' : ''}${key === sort && ascending ? ' is-ascending' : ''}" data-holding-sort="${key}"${spoken ? ` aria-label="${escHtml(spoken)}"` : ''}>${escHtml(label)}<svg class="icon" aria-hidden="true"><use href="/icons.svg?v=4#ph-caret-down"></use></svg></button>`).join('');
+  return `<th scope="col"${active ? ` aria-sort="${ascending ? 'ascending' : 'descending'}"` : ''}>${buttons}</th>`;
+}
+
 // One row per holding. Below 640px of page width the same rows become cards (css: .holdings-table).
 function holdingsRows(rows) {
   if (!rows.length) return '<p class="page-muted holdings-none">No holdings match these filters.</p>';
@@ -889,7 +908,7 @@ function holdingsRows(rows) {
   }).join('');
   return `<div class="holdings-scroll"><table class="holdings-table">
     <caption class="sr-only">Holdings, ${rows.length} shown</caption>
-    <thead><tr><th scope="col">Holding</th><th scope="col">Value</th><th scope="col">Invested</th><th scope="col">Gain</th><th scope="col">Share</th><th scope="col">1 day</th><th scope="col"><span class="sr-only">Ask AI</span></th></tr></thead>
+    <thead><tr>${HOLDING_COLUMNS.map(holdingsHeader).join('')}<th scope="col"><span class="sr-only">Ask AI</span></th></tr></thead>
     <tbody>${body}</tbody></table></div>`;
 }
 
@@ -1051,6 +1070,16 @@ document.addEventListener('click', async (event) => {
     renderHoldingsTable();
     return;
   }
+  const column = event.target.closest('[data-holding-sort]');
+  if (column) {
+    const sort = column.dataset.holdingSort;
+    Object.assign(holdingsView, { sort, reversed: sort === holdingsView.sort && !holdingsView.reversed });
+    document.getElementById('holding-sort').value = sort;
+    renderHoldingsTable();
+    // The table was redrawn, so keep keyboard focus on the same header.
+    document.querySelector(`[data-holding-sort="${sort}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   const refresh = event.target.closest('[data-broker-refresh]');
   if (!refresh) return;
   refresh.disabled = true;
@@ -1070,7 +1099,7 @@ document.addEventListener('input', (event) => {
 });
 document.addEventListener('change', (event) => {
   if (event.target.id === 'holding-sort') {
-    holdingsView.sort = event.target.value;
+    Object.assign(holdingsView, { sort: event.target.value, reversed: false });
     renderHoldingsTable();
   }
 });
