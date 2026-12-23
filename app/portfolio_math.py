@@ -166,6 +166,40 @@ def all_holdings(results: dict[str, str]) -> list[dict[str, Any]]:
     return sorted(holdings, key=lambda item: item["current_value_inr"] or 0, reverse=True)
 
 
+def figures_by_type(holdings: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Value and P&L of each asset type in ``all_holdings()`` rows, shaped like ``compute_metrics``'s totals and pnl.
+
+    For the Holdings page's asset-type filter. P&L covers only holdings with a cost; a type where none
+    has one gets None, not zero.
+    """
+    by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for item in holdings:
+        by_type[item["asset_type"]].append(item)
+
+    def total(items: list[dict[str, Any]], key: str) -> Decimal:
+        return sum((Decimal(str(item[key] or 0)) for item in items), _ZERO)
+
+    figures: dict[str, dict[str, Any]] = {}
+    for asset_type, items in by_type.items():
+        with_cost = [item for item in items if item["invested_inr"] is not None]
+        value = total(with_cost, "current_value_inr") if with_cost else None
+        invested = total(with_cost, "invested_inr") if with_cost else None
+        gain = value - invested if value is not None and invested is not None else None
+        figures[asset_type] = {
+            "totals": {"current_value_inr": _money(total(items, "current_value_inr"))},
+            "pnl": {
+                "basis": "holdings with a reported invested amount",
+                "holdings_counted": len(with_cost),
+                "invested_inr": _money(invested),
+                "current_value_inr": _money(value),
+                "pnl_inr": _money(gain),
+                "pnl_pct": _pct(gain, invested) if gain is not None and invested is not None else None,
+                "holdings_excluded": len(items) - len(with_cost),
+            },
+        }
+    return figures
+
+
 def compute_metrics(results: dict[str, str], *, include_all_holdings: bool = False) -> dict[str, Any]:
     """Compute portfolio figures from a snapshot's stored tool results (keyed by tool and asset type).
 

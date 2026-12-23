@@ -346,6 +346,7 @@ document.addEventListener('ca:session-ended', () => {
   pageCache.clear();
   lastCountedRoute = null;
   latestHoldings = [];
+  latestFigures = null;
   document.getElementById('holdings-csv').hidden = true;
   Object.assign(holdingsView, { type: 'ALL', query: '', sort: 'value' });
   reportPoints = [];
@@ -778,6 +779,8 @@ function holdingsTable(holdings, { compact = false } = {}) {
 const holdingsView = { type: 'ALL', query: '', sort: 'value' };
 // The selected source's rows: the table, its filters and Download CSV read them.
 let latestHoldings = [];
+// The selected source's figures: the cards read them, or the chosen asset type's part of them.
+let latestFigures = null;
 // The largest share in the selected source, so share bars keep their length while filtering.
 let largestShare = 0;
 
@@ -810,15 +813,18 @@ function costNote(pnl) {
   const counted = Number(pnl.holdings_counted);
   const excluded = Number(pnl.holdings_excluded);
   if (!Number.isFinite(counted)) return '';
-  return Number.isFinite(excluded) && excluded > 0 ? `${counted} of ${counted + excluded} holdings report a cost` : `${counted} holdings with a cost`;
+  return Number.isFinite(excluded) && excluded > 0 ? `${counted} of ${counted + excluded} ${counted + excluded === 1 ? 'holding reports' : 'holdings report'} a cost` : `${counted} ${counted === 1 ? 'holding' : 'holdings'} with a cost`;
 }
 
-function holdingsKpis(figures, rows) {
+// The whole source's cards, or one asset type's (the server's figures for it; missing ones show as "—").
+function holdingsKpis(source, holdings, type) {
+  const figures = type === 'ALL' ? source : source?.by_held_type?.[type];
+  const rows = filterHoldings(holdings, { type });
   const totals = figures?.totals || {};
   const pnl = figures?.pnl || {};
   const day = dayChange(rows);
   const hasGain = Number.isFinite(pnl.pnl_inr);
-  return kpiCard('Current value', money(totals.current_value_inr), `All ${rows.length} ${rows.length === 1 ? 'holding' : 'holdings'}`)
+  return kpiCard('Current value', money(totals.current_value_inr), `${type === 'ALL' ? 'All ' : `${assetTypeLabel(type)} · `}${rows.length} ${rows.length === 1 ? 'holding' : 'holdings'}`)
     + kpiCard('Invested', money(pnl.invested_inr), costNote(pnl))
     + kpiCard('Gain', signedMoney(pnl.pnl_inr), hasGain ? `${percent(pnl.pnl_pct, { signed: true })} on those holdings` : 'No holding reports a cost', toneOf(pnl.pnl_inr))
     + kpiCard("Today's change", day ? signedMoney(day.change) : '—', day ? `${day.up} up, ${day.down} down` : 'No moves in this data', day ? toneOf(day.change) : '');
@@ -836,7 +842,6 @@ function sourceTabs(tabs, active, data) {
 
 function holdingsFilters(rows) {
   const types = holdingTypeCounts(rows);
-  if (holdingsView.type !== 'ALL' && !types.some((item) => item.type === holdingsView.type)) holdingsView.type = 'ALL';
   const chip = (type, label) => `<button type="button" class="filter-chip" data-holding-type="${escHtml(type)}" aria-pressed="${type === holdingsView.type}">${escHtml(label)}</button>`;
   return `<div class="holdings-filters">
       <div class="filter-chips" role="group" aria-label="Filter by asset type">
@@ -924,6 +929,7 @@ async function renderHoldings() {
   }
   if (!isCurrent()) return;
   latestHoldings = [];
+  latestFigures = null;
   const tabs = holdingsTabs(data);
   if (!tabs.length) {
     setHtml(body, holdingsEmpty());
@@ -942,11 +948,15 @@ async function renderHoldings() {
     return;
   }
   latestHoldings = source.holdings || [];
+  latestFigures = source.figures;
+  // The filter carries over from another tab only where this one offers it; settled before the cards are drawn.
+  const types = holdingTypeCounts(latestHoldings);
+  if (types.length < 2 || !types.some((item) => item.type === holdingsView.type)) holdingsView.type = 'ALL';
   largestShare = Math.max(0, ...latestHoldings.map((item) => item.share_of_portfolio_pct).filter(Number.isFinite));
   csv.hidden = !latestHoldings.length;
   const notes = source.figures?.data_notes || [];
   setHtml(body, `${head}
-    <div class="kpi-strip" aria-label="Key figures">${holdingsKpis(source.figures, latestHoldings)}</div>
+    <div id="holdings-kpis" class="kpi-strip" aria-label="Key figures">${holdingsKpis(latestFigures, latestHoldings, holdingsView.type)}</div>
     ${latestHoldings.length ? `<section class="panel holdings-panel" aria-label="${escHtml(tab.id === 'all' ? 'All holdings' : `${tab.label} holdings`)}">
       ${holdingsFilters(latestHoldings)}
       <div id="holdings-table"></div>
@@ -1037,6 +1047,7 @@ document.addEventListener('click', async (event) => {
   if (type) {
     holdingsView.type = type.dataset.holdingType;
     type.parentElement.querySelectorAll('button').forEach((item) => item.setAttribute('aria-pressed', String(item === type)));
+    document.getElementById('holdings-kpis').innerHTML = holdingsKpis(latestFigures, latestHoldings, holdingsView.type);
     renderHoldingsTable();
     return;
   }

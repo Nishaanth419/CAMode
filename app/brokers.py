@@ -1003,9 +1003,10 @@ def rows_results(rows: list[dict[str, Any]]) -> dict[str, str]:
 
 
 def rows_view(rows: list[dict[str, Any]], *, include_all_holdings: bool = False, logo_user: str | None = None) -> dict[str, Any]:
-    """Figures and every holding for rows; holdings carry ``logo`` links (signed for ``logo_user``) only when given.
+    """Figures and every holding for rows; with ``logo_user`` (the app's pages) also what only pages need.
 
-    Agent tools leave ``logo_user`` out, so nothing they return carries a logo link.
+    That is a ``logo`` link on each holding (signed for ``logo_user``) and ``figures.by_held_type``, the
+    figures behind the asset-type filter. Agent tools leave ``logo_user`` out, so they return neither.
     """
     results = rows_results(rows)
     figures = portfolio_math.compute_metrics(results, include_all_holdings=include_all_holdings)
@@ -1014,7 +1015,10 @@ def rows_view(rows: list[dict[str, Any]], *, include_all_holdings: bool = False,
     if figures.get("totals") and figures["totals"].get("current_value_inr") is None:
         figures["totals"]["current_value_inr"] = float(held.quantize(Decimal("0.01")))
     holdings = portfolio_math.all_holdings(results)
-    return {"figures": figures, "holdings": logos.with_logos(holdings, logo_user) if logo_user else holdings}
+    if logo_user:
+        figures["by_held_type"] = portfolio_math.figures_by_type(holdings)
+        logos.with_logos(holdings, logo_user)
+    return {"figures": figures, "holdings": holdings}
 
 
 def _store_rows(user_id: str, broker_id: str, rows: list[dict[str, Any]], keys: ProfileKeys) -> int:

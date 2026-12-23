@@ -361,6 +361,22 @@ def test_combined_drops_indmoneys_zerodha_rows_and_reports_it(client, signed_in,
     assert all(item["name"] != "HDFC Bank" for item in body["combined"]["holdings"])
 
 
+def test_combined_gives_every_source_figures_per_asset_type_for_the_page_only(client, signed_in, fake_kite):
+    store_indmoney_snapshot(signed_in["id"])
+    logged_in(client, fake_kite)
+    client.get("/api/brokers/zerodha/holdings?refresh=1")
+    body = client.get("/api/holdings/combined").json()
+    for source in [*body["sources"], body["combined"]]:
+        by_type = source["figures"]["by_held_type"]
+        assert set(by_type) == {item["asset_type"] for item in source["holdings"]}
+        for asset_type, figures in by_type.items():
+            rows = [item for item in source["holdings"] if item["asset_type"] == asset_type]
+            assert figures["totals"]["current_value_inr"] == value_of(rows)
+    # Agent tools read the same view without a page user: the model's figures stay as they were.
+    row = {"investment": "Infosys", "asset_type": "IND_STOCK", "market_value": 100, "invested_amount": 80}
+    assert "by_held_type" not in brokers.rows_view([row])["figures"]
+
+
 def test_indmoney_keeps_its_zerodha_rows_until_zerodha_has_holdings(client, signed_in, fake_kite):
     store_indmoney_snapshot(signed_in["id"])
     client.post("/api/brokers/zerodha/connect")
