@@ -20,16 +20,20 @@ buys and sells the benchmark with the same cash flows and values what is left on
 date as the fund's figures; the comparison carries the benchmark's XIRR (or absolute
 return under a year, by the same rule) and ``differenceInr`` (the fund's value minus the
 benchmark's). A scheme left out of the totals, or with no benchmark for its category, says why.
+
+Holdings (``add_fund_returns``): the Holdings page's fund rows get the same return, matched to the ledger by
+ISIN, else by a strict name match that must point at one fund; anything less certain gets a reason, not a figure.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final, NamedTuple
 
-from . import amfi, benchmarks, fund_data, mf_ledger, mf_math
+from . import amfi, benchmarks, fund_data, mf_ledger, mf_math, portfolio_math
 from .amfi import NavRow
 from .mf_ledger import LedgerScheme
 from .sealing import ProfileKeys
@@ -42,6 +46,9 @@ Flows = list[tuple[date, Decimal]]
 Histories = dict[str, list[tuple[date, Decimal]]]
 EXCLUDED_REASON: Final = "Left out of the totals, so not compared."
 NOT_DOWNLOADED_REASON: Final = "Benchmark NAV history has not been downloaded yet."
+NOT_IN_CAS_REASON: Final = "No fund with units left in your detailed CAS matches this holding."
+AMBIGUOUS_REASON: Final = "More than one fund in your detailed CAS matches this name, so no return is shown."
+_ISIN_RE: Final = re.compile(r"IN[A-Z0-9]{9}[0-9]")
 
 
 class _Computed(NamedTuple):
@@ -258,3 +265,76 @@ def returns_for(user_id: str, keys: ProfileKeys, today: date,
     }
     histories = {benchmark_id: benchmarks.nav_history(benchmark_id) for benchmark_id in wanted}
     return returns_from(schemes, navs, today, benchmark=benchmark, benchmark_navs=histories)
+
+
+# ── The Holdings page ──────────────────────────────────────────────────────────
+
+def _fund_return(folios: Sequence[_Computed]) -> dict[str, Any]:
+    """One fund's return over its folios' pooled flows; a folio that cannot be used leaves the fund without one."""
+    unusable = next((c.item for c in folios if c.item["status"] not in INCLUDED), None)
+    if unusable:
+        return _no_fund_return(unusable["status"], unusable["reason"])
+    stale = next((c.item for c in folios if c.item["status"] != "ok"), None)
+    end = max(c.end for c in folios if c.end is not None)
+    return {**_returns([flow for c in folios for flow in c.flows], end),
+            "status": stale["status"] if stale else "ok", "reason": stale["reason"] if stale else None}
+
+
+def _no_fund_return(status: str, reason: str) -> dict[str, Any]:
+    return {"xirr": None, "absoluteReturnPct": None, "returnReason": status, "status": status, "reason": reason}
+
+
+def add_fund_returns(holdings: Sequence[dict[str, Any]], schemes: Sequence[LedgerScheme], navs: dict[str, NavRow],
+                     today: date) -> None:
+    """Set ``fund_return`` on each mutual fund row: its fund's return across every folio in the ledger.
+
+    Only funds with units left are candidates. A row whose code is an ISIN matches on that alone. INDmoney's
+    code is its own fund id (never an AMFI code), so its rows match on the statement's or AMFI's scheme name.
+    """
+    funds: dict[str, list[LedgerScheme]] = {}
+    for scheme in schemes:
+        if scheme.close > 0:
+            funds.setdefault(mf_ledger.scheme_id(scheme.isin, scheme.amfi, scheme.name), []).append(scheme)
+
+    def names(scheme: LedgerScheme) -> list[str]:
+        row = navs.get(scheme.isin) if scheme.isin else None
+        return [scheme.name, row.scheme_name] if row else [scheme.name]
+
+    figures: dict[str, dict[str, Any]] = {}
+    for item in holdings:
+        if item.get("asset_type") != "MF":
+            continue
+        code = str(item.get("code") or "").strip().upper()
+        if _ISIN_RE.fullmatch(code):
+            matches = [code] if code in funds else []
+        else:
+            held = str(item.get("name") or "")
+            matches = [key for key, folios in funds.items()
+                       if any(portfolio_math.same_fund_name(held, name) for scheme in folios for name in names(scheme))]
+        if not matches:
+            item["fund_return"] = _no_fund_return("not_in_cas", NOT_IN_CAS_REASON)
+        elif len(matches) > 1:
+            item["fund_return"] = _no_fund_return("ambiguous_match", AMBIGUOUS_REASON)
+        else:
+            key = matches[0]
+            if key not in figures:
+                figures[key] = _fund_return([_scheme(scheme, navs, today) for scheme in funds[key]])
+            item["fund_return"] = dict(figures[key])
+
+
+def with_fund_returns(view: dict[str, Any], user_id: str, keys: ProfileKeys, today: date) -> dict[str, Any]:
+    """``brokers.combined()``'s view for the Holdings page, with ``fund_return`` on its fund rows.
+
+    ``fundReturns`` says whether there is a detailed CAS to work from, and up to when; it is left out when
+    nothing held is a mutual fund. Agent tools read the view without this step.
+    """
+    tabs = [*view["sources"], view["combined"]]
+    holdings = [item for tab in tabs for item in tab.get("holdings") or [] if item.get("asset_type") == "MF"]
+    if not holdings:
+        return view
+    schemes = mf_ledger.ledger_for(user_id, keys)
+    if not schemes:
+        return {**view, "fundReturns": {"available": False, "hint": mf_ledger.HINT}}
+    add_fund_returns(holdings, schemes, amfi.navs_for([s.isin for s in schemes if s.isin]), today)
+    ends = [s.period_to for s in schemes if s.period_to]
+    return {**view, "fundReturns": {"available": True, "statementTo": max(ends).isoformat() if ends else None}}

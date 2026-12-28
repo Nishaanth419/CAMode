@@ -781,17 +781,20 @@ const holdingsView = { type: 'ALL', query: '', sort: 'value', reversed: false };
 let latestHoldings = [];
 // The selected source's figures: the cards read them, or the chosen asset type's part of them.
 let latestFigures = null;
+// Whether a detailed CAS gives this source's mutual funds an XIRR; without one the column is left out.
+let hasFundReturns = false;
 // The largest share in the selected source, so share bars keep their length while filtering.
 let largestShare = 0;
 
 // Sorting is in the column headers; the cards below 640px have none, so they keep this list as a menu.
-const HOLDING_SORT_LABELS = [['value', 'Value'], ['invested', 'Invested'], ['pnl', 'Gain (₹)'], ['pnlPct', 'Gain (%)'], ['share', 'Share'], ['day', '1-day change'], ['name', 'Name']];
+const HOLDING_SORT_LABELS = [['value', 'Value'], ['invested', 'Invested'], ['pnl', 'Gain (₹)'], ['pnlPct', 'Gain (%)'], ['xirr', 'XIRR'], ['share', 'Share'], ['day', '1-day change'], ['name', 'Name']];
 // Each sortable column's header buttons; Gain shows an amount and a percentage, so it sorts by either.
 const HOLDING_COLUMNS = [
   [['name', 'Holding']],
   [['value', 'Value']],
   [['invested', 'Invested']],
   [['pnl', 'Gain'], ['pnlPct', '%', 'Gain %']],
+  [['xirr', 'XIRR']],
   [['share', 'Share']],
   [['day', '1 day']],
 ];
@@ -817,6 +820,34 @@ function holdingsSourceNote(tab, source, data) {
 function holdingsEmpty() {
   if (isConnected) return storageMode === 'private' ? accessNotice('private') : noSnapshotNotice();
   return notice('No holdings yet', 'Connect a broker to see every holding here, with search and CSV download. Access is read-only.', CONNECT_BUTTON);
+}
+
+// The XIRR column shows only while the table can list mutual funds.
+function showsXirr() {
+  return hasFundReturns && ['ALL', 'MF'].includes(holdingsView.type);
+}
+
+// Sorting by a column that is no longer there would look like no order at all.
+function settleHoldingSort() {
+  if (holdingsView.sort === 'xirr' && !showsXirr()) Object.assign(holdingsView, { sort: 'value', reversed: false });
+}
+
+function holdingSortOptions() {
+  return HOLDING_SORT_LABELS.filter(([value]) => value !== 'xirr' || showsXirr()).map(([value, label]) =>
+    `<option value="${value}" ${value === holdingsView.sort ? 'selected' : ''}>${label}</option>`).join('');
+}
+
+function xirrCell(item) {
+  const own = holdingReturn(item);
+  return `<td class="h-xirr ${item.asset_type === 'MF' ? toneOf(own.value) : 'is-none'}" data-label="XIRR"${own.note ? ` title="${escHtml(own.note)}"` : ''}>${escHtml(own.text)}${own.sub ? `<small>${escHtml(own.sub)}</small>` : ''}</td>`;
+}
+
+// Under the table: where XIRR comes from, or how to get it.
+function xirrNotes(returns) {
+  if (!returns || !latestHoldings.some((item) => item.asset_type === 'MF')) return [];
+  if (!returns.available) return ['To see XIRR on your mutual funds, upload a detailed CAS from CAMS or KFintech covering since inception, under CAS statements.'];
+  const to = returns.statementTo ? ` to ${formatDate(returns.statementTo)}` : '';
+  return [`XIRR uses the transactions in your detailed CAS${to}, across all folios of a fund. Later purchases and sales are not in it.`];
 }
 
 function costNote(pnl) {
@@ -864,8 +895,7 @@ function holdingsFilters(rows) {
           <input id="holding-search" type="search" placeholder="Search holdings" value="${escHtml(holdingsView.query)}" autocomplete="off" />
         </label>
         <label class="holdings-sort"><span>Sort</span>
-          <select id="holding-sort">${HOLDING_SORT_LABELS.map(([value, label]) =>
-            `<option value="${value}" ${value === holdingsView.sort ? 'selected' : ''}>${label}</option>`).join('')}</select>
+          <select id="holding-sort">${holdingSortOptions()}</select>
         </label>
       </div>
     </div>`;
@@ -883,6 +913,8 @@ function holdingsHeader(sorts) {
 // One row per holding. Below 640px of page width the same rows become cards (css: .holdings-table).
 function holdingsRows(rows) {
   if (!rows.length) return '<p class="page-muted holdings-none">No holdings match these filters.</p>';
+  const withXirr = showsXirr();
+  const columns = HOLDING_COLUMNS.filter(([[key]]) => key !== 'xirr' || withXirr);
   const body = rows.map((item) => {
     const name = item.name || item.code || 'Unnamed holding';
     const kind = [ASSET_TYPE_SINGULAR[item.asset_type] || assetTypeLabel(item.asset_type), item.asset_type === 'MF' ? item.asset_class : '', item.broker]
@@ -901,14 +933,15 @@ function holdingsRows(rows) {
       <td class="h-gain ${hasCost ? toneOf(item.pnl_inr) : ''}">${hasCost
         ? `${escHtml(signedMoney(item.pnl_inr))}<small>${escHtml(percent(item.pnl_pct, { signed: true }))}</small>`
         : '—<small>No cost reported</small>'}</td>
+      ${withXirr ? xirrCell(item) : ''}
       <td class="h-share"><span class="share-cell">${bar ? `<span class="share-bar" aria-hidden="true"><span style="width:${bar.toFixed(1)}%"></span></span>` : ''}<span class="share-pct">${escHtml(percent(share))}</span><span class="share-of"> of holdings</span></span></td>
       <td class="h-day ${toneOf(day)}" data-label="1 day">${escHtml(day === null ? '—' : signedMoney(day))}</td>
       <td class="h-ask"><button class="table-action" type="button" data-agent="portfolio" data-prompt="${escHtml(ask)}" aria-label="Ask AI about ${escHtml(name)}">Ask</button></td>
     </tr>`;
   }).join('');
-  return `<div class="holdings-scroll"><table class="holdings-table">
+  return `<div class="holdings-scroll"><table class="holdings-table${withXirr ? ' has-xirr' : ''}">
     <caption class="sr-only">Holdings, ${rows.length} shown</caption>
-    <thead><tr>${HOLDING_COLUMNS.map(holdingsHeader).join('')}<th scope="col"><span class="sr-only">Ask AI</span></th></tr></thead>
+    <thead><tr>${columns.map(holdingsHeader).join('')}<th scope="col"><span class="sr-only">Ask AI</span></th></tr></thead>
     <tbody>${body}</tbody></table></div>`;
 }
 
@@ -971,9 +1004,11 @@ async function renderHoldings() {
   // The filter carries over from another tab only where this one offers it; settled before the cards are drawn.
   const types = holdingTypeCounts(latestHoldings);
   if (types.length < 2 || !types.some((item) => item.type === holdingsView.type)) holdingsView.type = 'ALL';
+  hasFundReturns = Boolean(data.fundReturns?.available) && latestHoldings.some((item) => item.asset_type === 'MF');
+  settleHoldingSort();
   largestShare = Math.max(0, ...latestHoldings.map((item) => item.share_of_portfolio_pct).filter(Number.isFinite));
   csv.hidden = !latestHoldings.length;
-  const notes = source.figures?.data_notes || [];
+  const notes = [...(source.figures?.data_notes || []), ...xirrNotes(data.fundReturns)];
   setHtml(body, `${head}
     <div id="holdings-kpis" class="kpi-strip" aria-label="Key figures">${holdingsKpis(latestFigures, latestHoldings, holdingsView.type)}</div>
     ${latestHoldings.length ? `<section class="panel holdings-panel" aria-label="${escHtml(tab.id === 'all' ? 'All holdings' : `${tab.label} holdings`)}">
@@ -1067,6 +1102,8 @@ document.addEventListener('click', async (event) => {
     holdingsView.type = type.dataset.holdingType;
     type.parentElement.querySelectorAll('button').forEach((item) => item.setAttribute('aria-pressed', String(item === type)));
     document.getElementById('holdings-kpis').innerHTML = holdingsKpis(latestFigures, latestHoldings, holdingsView.type);
+    settleHoldingSort();
+    document.getElementById('holding-sort').innerHTML = holdingSortOptions();
     renderHoldingsTable();
     return;
   }
@@ -1110,9 +1147,9 @@ document.addEventListener('ca:holdings', () => {
 
 function holdingsCsvRows(holdings) {
   return [
-    ['Holding', 'Code', 'Asset type', 'Broker', 'Units', 'Price (INR)', 'Value (INR)', 'Invested (INR)', 'P&L (INR)', 'P&L (%)', 'Share (%)', '1-day change (INR)', 'Value (USD)'],
+    ['Holding', 'Code', 'Asset type', 'Broker', 'Units', 'Price (INR)', 'Value (INR)', 'Invested (INR)', 'P&L (INR)', 'P&L (%)', 'XIRR (%)', 'Share (%)', '1-day change (INR)', 'Value (USD)'],
     ...holdings.map((item) => [item.name, item.code, assetTypeLabel(item.asset_type), item.broker, item.units, item.unit_price_inr,
-      item.current_value_inr, item.invested_inr, item.pnl_inr, item.pnl_pct, item.share_of_portfolio_pct, item.one_day_change_inr, item.current_value_usd]),
+      item.current_value_inr, item.invested_inr, item.pnl_inr, item.pnl_pct, item.fund_return?.xirr, item.share_of_portfolio_pct, item.one_day_change_inr, item.current_value_usd]),
   ];
 }
 

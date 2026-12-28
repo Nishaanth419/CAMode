@@ -2686,6 +2686,18 @@ body.gate-open #app { visibility: hidden; }
   .h-day { grid-area: day; }
   .h-invested::before, .h-day::before { content: attr(data-label) " "; color: var(--text-muted); }
   .h-ask { grid-area: ask; }
+  .holdings-table.has-xirr tbody tr {
+    grid-template-areas:
+      "name name value"
+      "name name gain"
+      "share share share"
+      "xirr xirr xirr"
+      "invested day ask";
+  }
+  .h-xirr { grid-area: xirr; color: var(--text-soft); font-size: 12px; text-align: left !important; }
+  .h-xirr.is-none { display: none; }
+  .h-xirr::before { content: attr(data-label) " "; color: var(--text-muted); }
+  .holdings-table .h-xirr small { display: inline; margin-left: 4px; }
   .h-ask .table-action { min-height: 40px; }
   .holding-cell { min-width: 0; }
   .holding-tile { flex-basis: 36px; height: 36px; border-radius: var(--radius-md); }

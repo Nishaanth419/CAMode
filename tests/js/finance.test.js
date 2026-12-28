@@ -475,6 +475,33 @@ test('filterHoldings sorts by invested amount and share', () => {
   assert.deepEqual(names({ sort: 'share' }), ['A', 'C', 'B']);
 });
 
+test('holdings sort by XIRR, with missing and under-a-year returns last', () => {
+  const rows = [
+    { name: 'Under a year', fund_return: { xirr: null, absoluteReturnPct: 40, returnReason: 'under_one_year' } },
+    { name: 'Low', fund_return: { xirr: -3.5 } },
+    { name: 'Stock' },
+    { name: 'High', fund_return: { xirr: 14.2 } },
+  ];
+  const names = (options) => finance.filterHoldings(rows, options).map((row) => row.name);
+  assert.deepEqual(names({ sort: 'xirr' }), ['High', 'Low', 'Under a year', 'Stock']);
+  assert.deepEqual(names({ sort: 'xirr', reversed: true }), ['Low', 'High', 'Under a year', 'Stock']);
+});
+
+test('holdingReturn labels each kind of return and never shows a missing one as zero', () => {
+  const { holdingReturn } = finance;
+  assert.deepEqual(holdingReturn({ asset_type: 'MF', fund_return: { xirr: 14.234, status: 'ok' } }), { text: '14.23%', sub: 'a year', note: '', value: 14.234 });
+  assert.equal(holdingReturn({ asset_type: 'MF', fund_return: { xirr: 0, status: 'ok' } }).text, '0.00%');
+  assert.deepEqual(holdingReturn({ asset_type: 'MF', fund_return: { xirr: -2, status: 'nav_stale', reason: 'Old.' } }), { text: '−2.00%', sub: 'a year · Old NAV', note: 'Old.', value: -2 });
+  const short = holdingReturn({ asset_type: 'MF', fund_return: { xirr: null, absoluteReturnPct: 5, returnReason: 'under_one_year', status: 'ok' } });
+  assert.equal(short.text, '5.00%');
+  assert.equal(short.sub, 'held under a year');
+  assert.match(short.note, /Not annualised/);
+  assert.deepEqual(holdingReturn({ asset_type: 'MF', fund_return: { xirr: null, status: 'not_in_cas', reason: 'Not there.' } }), { text: 'Not available', sub: 'Not in CAS', note: 'Not there.', value: null });
+  // A fund without the field (the demo's recorded data) and a stock.
+  assert.equal(holdingReturn({ asset_type: 'MF' }).text, 'Not available');
+  assert.equal(holdingReturn({ asset_type: 'IND_STOCK' }).text, '—');
+});
+
 test('brokerStatusLabel never shows an expired login as current', () => {
   const now = Date.UTC(2026, 10, 6, 12);
   assert.equal(finance.brokerStatusLabel('connected', null, now), 'Connected');
