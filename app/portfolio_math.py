@@ -349,6 +349,27 @@ def name_matches(query: str, name: str) -> bool:
     return bool(required) and all(_word_in(word, words) for word in required)
 
 
+_NAME_NOTE_RE: Final = re.compile(r"\([^()]*\b(?:formerly|erstwhile|demat)\b[^()]*\)", re.IGNORECASE)
+
+
+def same_fund_name(one: str, other: str) -> bool:
+    """True when two names are the same mutual fund scheme: stricter than ``name_matches``, for joining records.
+
+    Every meaningful word must be in both names (so "Nifty 50" is not "Nifty Next 50"), in any order or run
+    together the same way. Plan and payout words may be missing from one name, but never disagree.
+    """
+    first, second = (_name_words(_NAME_NOTE_RE.sub(" ", str(name))) for name in (one, other))
+    for group in _PLAN_GROUPS:
+        plans, others = group & set(first), group & set(second)
+        if plans and others and not (plans <= others or others <= plans):
+            return False
+    plan_words = frozenset().union(*_PLAN_GROUPS)
+    core, other_core = ([word for word in words if word not in plan_words] for words in (first, second))
+    if not core or not other_core:
+        return False
+    return set(core) == set(other_core) or "".join(core) == "".join(other_core)
+
+
 def held_codes(results: dict[str, str]) -> dict[str, str]:
     """Each holding's ``investment_code`` (upper-cased) mapped to its name, for marking lookups the user holds."""
     return {str(row["code"]).strip().upper(): str(row.get("name") or "")

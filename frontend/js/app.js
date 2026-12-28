@@ -413,7 +413,9 @@ function renderCasStatements(statements) {
     remove.addEventListener('click', async () => {
       if (!(await confirmAction('deleteStatement'))) return;
       const response = await fetch('/api/cas/' + encodeURIComponent(statement.id), { method: 'DELETE' });
-      if (response.ok) await loadCasStatus();
+      if (!response.ok) return;
+      document.dispatchEvent(new CustomEvent('ca:holdings')); // The XIRR column comes from these statements.
+      await loadCasStatus();
     });
     item.appendChild(remove);
     items.appendChild(item);
@@ -484,6 +486,7 @@ casForm.addEventListener('submit', async (event) => {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Could not read that statement.');
     casForm.reset();
+    document.dispatchEvent(new CustomEvent('ca:holdings')); // The XIRR column comes from these statements.
     await loadCasStatus();
     casStatus.textContent = data.ledger?.available
       ? 'Saved. The PDF and its password were not kept. Your mutual fund returns are on the Returns & tax page.'

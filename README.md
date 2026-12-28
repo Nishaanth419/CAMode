@@ -23,7 +23,7 @@ It runs its AI model on your computer through [Ollama](https://ollama.com), so y
 - Connect any broker, read-only: INDmoney, Zerodha, FYERS, Kotak Neo, Upstox, Dhan and Groww, each with its logo, a tool panel showing which tools CA Mode may call, a Holdings page with a tab per broker and a combined total that counts nothing twice, a reminder when a login ends, and a combined net-worth trend. The Free plan connects up to 2.
 - Logos beside holdings: fund-house images from INDmoney and, with an optional logo.dev key, stock logos, cached on the server and shared by every profile.
 - Holdings at other brokers from a CAS statement, parsed offline.
-- Mutual-fund returns from a detailed CAS: XIRR per fund and for the portfolio, a comparison with an index benchmark, and capital-gains tax for the financial year with harvesting and long-term dates (Returns page and a Portfolio Analyzer tool).
+- Mutual-fund returns from a detailed CAS: XIRR per fund and for the portfolio, a comparison with an index benchmark, and capital-gains tax for the financial year with harvesting and long-term dates (Returns page, an XIRR column on Holdings, and a Portfolio Analyzer tool).
 - Light and dark themes, and an installable web app (PWA).
 
 ## How it works

@@ -602,9 +602,10 @@
 
   // Largest first, or smallest first when reversed; a missing figure sorts last either way, never as zero.
   function byFigure(key) {
+    const read = typeof key === 'function' ? key : (row) => row[key];
     return (a, b, reversed) => {
-      const x = a[key];
-      const y = b[key];
+      const x = read(a);
+      const y = read(b);
       if (Number.isFinite(x) !== Number.isFinite(y)) return Number.isFinite(x) ? -1 : 1;
       if (!Number.isFinite(x)) return 0;
       return reversed ? x - y : y - x;
@@ -615,6 +616,8 @@
     invested: byFigure('invested_inr'),
     pnl: byFigure('pnl_inr'),
     pnlPct: byFigure('pnl_pct'),
+    // Only yearly returns compare with each other, so a fund held under a year sorts with the missing ones.
+    xirr: byFigure((row) => row.fund_return?.xirr),
     share: byFigure('share_of_portfolio_pct'),
     day: byFigure('one_day_change_inr'),
     // A to Z, or Z to A when reversed.
@@ -744,6 +747,7 @@
   };
   const RETURN_STATUSES = {
     nav_stale: 'Old NAV', no_nav: 'No NAV', incomplete_history: 'History missing', unreconciled: 'Units don’t add up', unsupported: 'Not supported',
+    not_in_cas: 'Not in CAS', ambiguous_match: 'Unclear match',
   };
 
   function fixedPct(value) {
@@ -767,6 +771,22 @@
       return { text: `${short} (held under a year)`, short, label: 'held under a year', note: 'Not annualised: held for less than a year.' };
     }
     return { text: 'Not available', short: 'Not available', label: '', note: RETURN_REASONS[item?.returnReason] || item?.reason || '' };
+  }
+
+  // The XIRR cell of a Holdings row (`fund_return` from GET /api/holdings/combined): the figure, the line under it
+  // and the longer note. Anything but a mutual fund has no XIRR here.
+  function holdingReturn(item) {
+    if (item?.asset_type !== 'MF') return { text: '—', sub: '', note: '', value: null };
+    const own = item.fund_return;
+    const figure = returnFigure(own);
+    const yearly = Number.isFinite(own?.xirr);
+    const status = own?.status ? returnStatus(own.status).label : '';
+    return {
+      text: figure.short,
+      sub: [yearly ? 'a year' : figure.label, status].filter(Boolean).join(' · '),
+      note: [figure.note, own?.reason].filter((line, index, all) => line && all.indexOf(line) === index).join(' '),
+      value: yearly ? own.xirr : Number.isFinite(own?.absoluteReturnPct) ? own.absoluteReturnPct : null,
+    };
   }
 
   function returnStatus(status) {
@@ -858,7 +878,7 @@
     spanLabel, spanPhrase, niceTicks, goalTone, allocationShares, historyChange, historySeries, portfolioInsights, fundMetricValue, fundMetricNote, holdingsTabs, holdingInitials, holdingTypeCounts, filterHoldings, brokerStatusLabel, monogram, brokerLogoHtml, holdingLogoHtml, monogramHtml, brokerConnectBlocked, LIMIT_NOTE,
     brokersNeedingAttention, brokerBannerText, brokerReconnectAction, bannerDismissed, dismissBanner, brokersToCheck, localDay,
     TAX_RULES, slabTax, regimeTax, incomeTax,
-    returnFigure, returnStatus, navNote, shortDate, benchmarkFigure, benchmarkDifference, benchmarkNavNote,
+    returnFigure, holdingReturn, returnStatus, navNote, shortDate, benchmarkFigure, benchmarkDifference, benchmarkNavNote,
     TAX_SLAB_NOTE, fyLabel, taxClassLabel, termLabel, taxRate, exemptionShare, taxEstimate,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

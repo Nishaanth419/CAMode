@@ -1737,7 +1737,10 @@ async def broker_holdings(broker_id: str, request: Request, refresh: bool = Fals
 
 @app.get("/api/holdings/combined")
 async def combined_holdings(request: Request, refresh: bool = False):
-    """INDmoney's latest snapshot and every connected broker side by side, with one deduplicated total."""
+    """INDmoney's latest snapshot and every connected broker side by side, with one deduplicated total.
+
+    Mutual fund rows also carry their return from the detailed CAS (``mf_returns.with_fund_returns``).
+    """
     user = current_user(request)
     if blocked := history_gate(user, needs_consent=True):
         return blocked
@@ -1745,7 +1748,9 @@ async def combined_holdings(request: Request, refresh: bool = False):
         return blocked
     snapshot = await asyncio.to_thread(snapshots.latest_snapshot, user["id"], keys=user["keys"])
     payloads = await broker_holdings_payloads(user, refresh=refresh)
-    return await asyncio.to_thread(brokers.combined, snapshot, payloads, logo_user=user["id"])
+    view = await asyncio.to_thread(brokers.combined, snapshot, payloads, logo_user=user["id"])
+    today = snapshots.local_now().date()
+    return await asyncio.to_thread(mf_returns.with_fund_returns, view, user["id"], user["keys"], today)
 
 
 # ── Portfolio snapshots ────────────────────────────────────────────────────────
