@@ -37,6 +37,44 @@
     return `${sign}${Math.abs(value).toFixed(Math.abs(value) < 10 ? 2 : 1)}%`;
   }
 
+  /* ── Index strip (GET /api/market/indices) ────────────────────────── */
+  const indexNumber = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const MINUS = '\u2212';
+
+  // The calendar day in India (a count of days), whatever the browser's time zone.
+  const indiaDay = (timestamp) => Math.floor((timestamp + 19800000) / 86400000);
+
+  // "10:12 am" on the same Indian day as ``now``, else "28 Dec, 3:30 pm"; '' without a time.
+  function marketTime(timestamp, now = Date.now()) {
+    if (!Number.isFinite(timestamp)) return '';
+    const part = (options) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...options }).format(timestamp);
+    const clock = part({ hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ').toLowerCase();
+    return indiaDay(timestamp) === indiaDay(now) ? clock : `${part({ day: 'numeric', month: 'short' })}, ${clock}`;
+  }
+
+  // One index as text: "25,410.00", "19.35 (0.08%)" with a minus on falls, and its tone class.
+  function indexFigure(row, now = Date.now()) {
+    const { price, change, changePct } = row;
+    const signed = (value, text) => (value < 0 ? MINUS : '') + text;
+    const moved = Number.isFinite(price) && Number.isFinite(change) && Number.isFinite(changePct);
+    return {
+      price: Number.isFinite(price) ? indexNumber.format(price) : '—',
+      change: moved ? `${signed(change, indexNumber.format(Math.abs(change)))} (${signed(changePct, Math.abs(changePct).toFixed(2))}%)` : '',
+      tone: !moved || change === 0 ? '' : change > 0 ? 'is-up' : 'is-down',
+      asOf: marketTime(row.asOf, now),
+    };
+  }
+
+  // Where the prices come from and their time: a range when they differ by over a minute (SENSEX runs late).
+  function indexCaption(payload, now = Date.now()) {
+    const times = payload.indices.map((row) => row.asOf).filter(Number.isFinite);
+    if (!times.length) return payload.source;
+    const oldest = Math.min(...times);
+    const newest = Math.max(...times);
+    const span = newest - oldest > 60000 ? `${marketTime(oldest, now)} to ${marketTime(newest, now)}` : marketTime(newest, now);
+    return `${payload.source} · ${span}`;
+  }
+
   // "just now", "5m ago", "3h ago", "2d ago" for timestamps in milliseconds.
   function timeAgo(timestamp, now = Date.now()) {
     const minutes = Math.floor((now - Number(timestamp)) / 60000);
@@ -872,7 +910,7 @@
   }
 
   const api = {
-    inr, money, moneyShort, signedMoney, signedShort, percent, timeAgo,
+    inr, money, moneyShort, signedMoney, signedShort, percent, timeAgo, indiaDay, marketTime, indexFigure, indexCaption,
     sipValue, grow, monthlyNeeded, goalKind, goalIcon,
     GOAL_CURRENCIES, amount, amountShort, totalsByCurrency, formatTotals, goalStatus, goalIsOnTrack, headlineTarget, isDraft, allocationRemaining, suitabilityGroups, alternativeLabel, baseScenario, goalVerdict, gapOption, gapOptions,
     spanLabel, spanPhrase, niceTicks, goalTone, allocationShares, historyChange, historySeries, portfolioInsights, fundMetricValue, fundMetricNote, holdingsTabs, holdingInitials, holdingTypeCounts, filterHoldings, brokerStatusLabel, monogram, brokerLogoHtml, holdingLogoHtml, monogramHtml, brokerConnectBlocked, LIMIT_NOTE,

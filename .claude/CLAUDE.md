@@ -73,7 +73,7 @@ python -m compileall -q app tests && python -m pytest -q
 
 **Hosting and frontend**
 - `deploy/` changes are not shipped by the image: list the operator's manual steps in `docs/hosting.md` "Upgrading an existing server". Probes: use `/healthz` for rollbacks, never `/readyz` (a sleeping Mac must not roll back). One worker only (`db.claim_single_process`).
-- Bump the `?v=` cache-busters in `frontend/index.html` and `CACHE_NAME` in `frontend/sw.js` with every frontend asset change; the CSP blocks inline handlers. Update `TAX_RULES` (`finance.js`) and its test after each budget.
+- Bump the `?v=` cache-busters in `frontend/index.html` and `CACHE_NAME` in `frontend/sw.js` with every frontend asset change; the CSP blocks inline handlers. Update `TAX_RULES` (`finance.js`) and its test after each budget, and add each year's exchange holidays to `TRADING_HOLIDAYS` (`market_indices.py`) every December.
 
 ## Before changing X, re-run Y
 

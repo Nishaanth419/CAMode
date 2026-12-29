@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import accounts, admin, agent_runs, chat_stream, backup, benchmarks, broker_history, broker_oauth, brokers, cas, chats, credits, db, fund_data, goal_planning, goal_portfolio, goal_suitability, investigations, limits, logos, logs, memory, mf_ledger, mf_returns, mf_tax, model_gate, page_views, plans, privacy, public_pages, sealing, snapshots, unlock, users, vault
+from . import accounts, admin, agent_runs, chat_stream, backup, benchmarks, broker_history, broker_oauth, brokers, cas, chats, credits, db, fund_data, goal_planning, goal_portfolio, goal_suitability, investigations, limits, logos, logs, market_indices, memory, mf_ledger, mf_returns, mf_tax, model_gate, page_views, plans, privacy, public_pages, sealing, snapshots, unlock, users, vault
 from .agent import AgentRunError, PortfolioContext, SavedContext, configured_providers, default_provider, run_agent
 from .context import observed_sources, request_text, retrieve_context, task_parts, wants_goal_calculator
 from .chats import MAX_CHATS_PER_USER, MAX_HISTORY_MESSAGES
@@ -1751,6 +1751,19 @@ async def combined_holdings(request: Request, refresh: bool = False):
     view = await asyncio.to_thread(brokers.combined, snapshot, payloads, logo_user=user["id"])
     today = snapshots.local_now().date()
     return await asyncio.to_thread(mf_returns.with_fund_returns, view, user["id"], user["keys"], today)
+
+
+# ── Market indices ─────────────────────────────────────────────────────────────
+
+@app.get("/api/market/indices")
+async def list_market_indices(request: Request):
+    """Prices for the strip at the top of every page: public data, the same for every profile.
+
+    Any signed-in profile may read it, locked or not; asking does not extend the session.
+    """
+    if not signed_in_user_id(session_id(request)):
+        return profile_required()
+    return await market_indices.snapshot(snapshots.local_now())
 
 
 # ── Portfolio snapshots ────────────────────────────────────────────────────────

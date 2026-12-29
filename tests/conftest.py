@@ -26,7 +26,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, limits, main, model_gate, privacy, unlock, users
+from app import db, limits, main, market_indices, model_gate, privacy, unlock, users
 
 
 @pytest.fixture(autouse=True)
@@ -44,6 +44,9 @@ def isolated_database(tmp_path, monkeypatch):
     limits.limiter.clear()
     monkeypatch.setenv("LOGOS_ENABLED", "false")
     monkeypatch.delenv("LOGO_DEV_TOKEN", raising=False)
+    # No Yahoo Finance requests in tests (app.market_indices); its tests turn it on with a fake feed.
+    monkeypatch.setenv("MARKET_INDICES_ENABLED", "false")
+    market_indices.reset_state()
     # Unlocked keys live in process memory; a key from another test's database must not carry over.
     unlock._unlocked.clear()
     # The model queue, its settings and the in-flight chat guard are process memory too.
