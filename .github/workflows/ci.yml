@@ -1,5 +1,8 @@
 name: CI
 
+# deploy.yml publishes the image only after this workflow (by this exact name) succeeds on main, so every
+# job here gates deploys. Actions are pinned to full commit SHAs; Dependabot (.github/dependabot.yml)
+# proposes updates.
 on:
   push:
   pull_request:
@@ -7,15 +10,24 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the run it supersedes. Every other event gets a group of
+# its own (the run id), so pushes to main are never cancelled or queued behind each other.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -27,11 +39,12 @@ jobs:
       - name: Compile application and tests
         run: python -m compileall -q app tests
 
-      - name: Run test suite
-        run: python -m pytest -q
+      # The floor is the coverage measured when it was added (94.4% on 2026-12-02); raise it as tests grow.
+      - name: Run test suite with coverage
+        run: python -m pytest -q --cov=app --cov-report=term --cov-fail-under=94
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
 
@@ -40,3 +53,246 @@ jobs:
 
       - name: Run frontend unit tests
         run: node --test tests/js/*.test.js
+
+  ruff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff (version pinned in requirements-dev.txt)
+        run: python -m pip install "$(grep '^ruff==' requirements-dev.txt)"
+
+      - name: Lint
+        run: ruff check --output-format=github .
+
+  mypy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Type check
+        run: mypy
+
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit (version pinned in requirements-dev.txt)
+        run: python -m pip install "$(grep '^pip-audit==' requirements-dev.txt)"
+
+      # Audits what the image installs. A finding fails the job; bump the pin (or, if no fix exists yet,
+      # add `--ignore-vuln <id>` here with a comment and a date to revisit).
+      - name: Audit runtime dependencies
+        run: pip-audit --requirement requirements.txt --desc
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - name: Check out repository with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks (checksum verified)
+        run: |
+          curl -fsSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf gitleaks.tar.gz gitleaks
+          rm gitleaks.tar.gz
+
+      # Pull requests scan only their own commits; pushes to main scan the whole history; other branch
+      # pushes scan what the push added, or the whole history when that cannot be told.
+      - name: Scan for secrets
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$BASE..$HEAD"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ] || ! git cat-file -e "${BEFORE:-none}^{commit}" 2>/dev/null; then
+            # main, a new branch (BEFORE is all zeros) or a force push (BEFORE is no longer fetched).
+            range=""
+          else
+            range="$BEFORE..$GITHUB_SHA"
+          fi
+          echo "Scanning ${range:-the full history}"
+          ./gitleaks git --no-banner --redact --verbose --exit-code 1 ${range:+--log-opts="$range"} .
+
+  hadolint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+
+  image-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: camode:ci
+          cache-from: type=gha,scope=ci-image
+          cache-to: type=gha,scope=ci-image,mode=max
+
+      # Fails on a HIGH or CRITICAL finding that has a fix. Accepted findings live in .trivyignore,
+      # each with a reason and an expiry date.
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          image-ref: camode:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+          format: table
+
+  # The freshly built image in a browser: e2e/chat_flow.py creates a profile, accepts the notice, unlocks it
+  # with the PIN and asks a question answered by e2e/stub_model.py (a fixed OpenAI-compatible reply), with
+  # a throwaway data folder and master key. scripts/smoke.py checks the same container first.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      BASE_URL: http://127.0.0.1:8080
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: camode:e2e
+          build-args: |
+            REVISION=${{ github.sha }}
+          # Reuses the layers image-scan caches; the last layer (the revision) is the only one rebuilt.
+          cache-from: type=gha,scope=ci-image
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/requirements.txt
+
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install -r e2e/requirements.txt
+          python -m playwright install --with-deps --only-shell chromium
+
+      - name: Start the stub model
+        run: |
+          python e2e/stub_model.py --host 0.0.0.0 --port 9100 > stub-model.log 2>&1 &
+          for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:9100/v1/models >/dev/null && exit 0; sleep 0.5; done
+          cat stub-model.log
+          exit 1
+
+      # APP_ORIGIN matches the address the browser uses, or same-origin checks refuse the sign-up. The data
+      # folder is a tmpfs owned by the image's user (uid 10001), gone with the container.
+      - name: Start the app
+        run: |
+          key=$(openssl rand -base64 32 | tr '+/' '-_')
+          echo "::add-mask::$key"
+          docker run -d --name camode-e2e -p 127.0.0.1:8080:8080 \
+            --add-host=host.docker.internal:host-gateway \
+            --tmpfs /app/.data:uid=10001,gid=10001,mode=700 \
+            -e APP_MASTER_KEY="$key" -e AUTH_MODE=local -e APP_ORIGIN="$BASE_URL" \
+            -e AI_PROVIDER=openai -e OPENAI_API_KEY=e2e-stub -e OPENAI_MODEL=e2e-stub \
+            -e OPENAI_BASE_URL=http://host.docker.internal:9100/v1 -e REQUEST_ROUTER=keywords \
+            camode:e2e
+          for _ in $(seq 1 60); do curl -fsS "$BASE_URL/healthz" >/dev/null 2>&1 && exit 0; sleep 1; done
+          docker logs camode-e2e
+          exit 1
+
+      - name: Smoke test the container
+        run: python -m scripts.smoke "$BASE_URL" --expect-revision "$GITHUB_SHA" --wait 30 --require-model
+
+      - name: Run the browser test
+        env:
+          E2E_ARTIFACTS: e2e-artifacts
+        run: python e2e/chat_flow.py "$BASE_URL"
+
+      - name: Show the app and stub logs
+        if: failure()
+        run: |
+          docker logs camode-e2e || true
+          cat stub-model.log || true
+
+      - name: Upload the failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts
+          path: e2e-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7

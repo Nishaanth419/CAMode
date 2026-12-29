@@ -1,0 +1,205 @@
+name: Promote to production
+
+# Points :prod, the tag production's deploy/update.sh pulls, at the exact digest staging smoke-tested.
+# Run it by hand (Actions > Promote to production > Run workflow) from main:
+#   1. "Check staging passed it" resolves the chosen tag (:main, or a :sha-<commit> to go back to an older
+#      version) to one digest, and refuses it unless a "Publish image" run on main has a successful
+#      "Smoke test staging" job for that digest (its staging-healthy-sha256-<hex> artifact).
+#   2. "Point :prod at it" waits for a reviewer of the `production` GitHub Environment, then retags that
+#      digest (never the tag again, which may have moved while the reviewer looked) as :prod.
+#   3. "Smoke test production" checks production. Production deploys the new :prod at its next check inside
+#      CA_MODE_DEPLOY_WINDOW, so by default this checks the version production runs now and says which it is;
+#      "wait_for_deploy" waits up to 20 minutes for the new one instead (useful outside the window only with
+#      CA_MODE_DEPLOY_NOW=1 on the server).
+# It refuses to run while the `production` environment has no required reviewers (GitHub would otherwise create
+# it on first use without any). Setup (the environment, its reviewers and the PRODUCTION_URL variable):
+# docs/hosting.md, "Staging and promotion".
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Tag to promote: main, or sha-<full commit> for an older version"
+        required: true
+        default: main
+      wait_for_deploy:
+        description: "Wait for production to run it before the smoke test"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-production
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check staging passed it
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    outputs:
+      name: ${{ steps.resolve.outputs.name }}
+      digest: ${{ steps.resolve.outputs.digest }}
+      commit: ${{ steps.staging.outputs.commit }}
+    steps:
+      # GitHub creates a missing environment on first use, with no reviewers, so check before relying on one.
+      - name: Check the production environment has required reviewers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>api-error.txt); then
+            echo "::error::Could not read the production environment: $(tr '\n' ' ' < api-error.txt). If it does not exist, create it (docs/hosting.md, Staging and promotion)."
+            exit 1
+          fi
+          # Anything but a positive count refuses.
+          if ! printf '%s' "$reviewers" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "::error::The production environment has no required reviewers; add one first (docs/hosting.md, Staging and promotion)."
+            exit 1
+          fi
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the tag to one digest
+        id: resolve
+        env:
+          TAG: ${{ inputs.image }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^(main|sha-[0-9a-f]{40})$'; then
+            echo "::error::Promote main or sha-<full 40-character commit>, not '$TAG'."
+            exit 1
+          fi
+          name="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest=$(docker buildx imagetools inspect "$name:$TAG" --format '{{.Manifest.Digest}}')
+          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::Could not resolve $name:$TAG to a digest."
+            exit 1
+          fi
+          echo "$name:$TAG is $digest"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # The record must come from the "Publish image" workflow running on main, with its smoke job green: any
+      # branch can upload an artifact by that name, so the run that owns it is what counts.
+      - name: Find staging's passed smoke test for that digest
+        id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+          NAME: ${{ steps.resolve.outputs.name }}
+        run: |
+          artifact="staging-healthy-${DIGEST/:/-}"
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | unique | .[]')
+          for run in $runs; do
+            read -r path branch event < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" \
+              --jq '[.path, .head_branch, .event] | @tsv')
+            if [ "$path" != ".github/workflows/deploy.yml" ] || [ "$branch" != main ] || [ "$event" = pull_request ]; then
+              echo "Run $run ($path on $branch, $event) is not a Publish image run on main; ignored."
+              continue
+            fi
+            smoke=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "Smoke test staging") | .conclusion] | first // "missing"')
+            if [ "$smoke" != success ]; then
+              echo "Run $run: Smoke test staging is $smoke; ignored."
+              continue
+            fi
+            rm -rf record && gh run download "$run" --name "$artifact" --dir record
+            recorded=$(sed -n 's/^digest=//p' record/staging-healthy.txt)
+            commit=$(sed -n 's/^commit=//p' record/staging-healthy.txt)
+            if [ "$recorded" != "$DIGEST" ] || ! printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "Run $run: the record names $recorded / $commit; ignored."
+              continue
+            fi
+            built=$(docker buildx imagetools inspect "$NAME:sha-$commit" --format '{{.Manifest.Digest}}')
+            if [ "$built" != "$DIGEST" ]; then
+              echo "Run $run: $NAME:sha-$commit is $built, not $DIGEST; ignored."
+              continue
+            fi
+            echo "Staging passed $DIGEST (commit $commit) in run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            echo "commit=$commit" >> "$GITHUB_OUTPUT"
+            exit 0
+          done
+          echo "::error::Staging has not passed $DIGEST: no successful 'Smoke test staging' on main recorded it. Only an image staging ran and passed can be promoted (docs/hosting.md, Staging and promotion)."
+          exit 1
+
+  promote:
+    name: Point :prod at it
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Required reviewers approve this job; the environment's branch rule keeps it to main.
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      NAME: ${{ needs.check.outputs.name }}
+      DIGEST: ${{ needs.check.outputs.digest }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+    steps:
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Retag the digest as :prod
+        run: |
+          before=$(docker buildx imagetools inspect "$NAME:prod" --format '{{.Manifest.Digest}}' 2>/dev/null || echo none)
+          docker buildx imagetools create --tag "$NAME:prod" "$NAME@$DIGEST"
+          after=$(docker buildx imagetools inspect "$NAME:prod" --format '{{.Manifest.Digest}}')
+          if [ "$after" != "$DIGEST" ]; then
+            echo "::error:::prod is $after, not $DIGEST"
+            exit 1
+          fi
+          echo "::notice:::prod moved from $before to $DIGEST (commit $COMMIT)."
+
+  # Skipped until the PRODUCTION_URL repository variable is set.
+  smoke-production:
+    name: Smoke test production
+    needs: [check, promote]
+    if: vars.PRODUCTION_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+      WAIT: ${{ inputs.wait_for_deploy }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Smoke test production
+        run: |
+          if [ "$WAIT" = true ]; then
+            python -m scripts.smoke "$PRODUCTION_URL" --expect-revision "$COMMIT" --wait 1200
+          else
+            python -m scripts.smoke "$PRODUCTION_URL"
+            running=$(curl -fsS "$PRODUCTION_URL/revision.txt?t=$GITHUB_RUN_ID" || echo unknown)
+            if [ "$running" != "$COMMIT" ]; then
+              echo "::notice::Production still runs $running; it deploys $COMMIT at its next check inside CA_MODE_DEPLOY_WINDOW."
+            fi
+          fi
