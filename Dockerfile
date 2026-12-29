@@ -1,6 +1,6 @@
 # Pinned by digest: the image changes only when this line does (refresh it with
 # `docker buildx imagetools inspect python:3.12-slim`, take the index digest, and re-run CI).
-FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 WORKDIR /app
 
@@ -23,7 +23,8 @@ COPY frontend ./frontend
 # Operator commands (python -m scripts.plans / backup / page_views) run inside the container.
 COPY scripts ./scripts
 
-USER camode:camode
+# Numeric so a runtime (Kubernetes runAsNonRoot, docker --user checks) can tell it is not root.
+USER 10001:10001
 
 EXPOSE 8080
 # One worker, always: unlocked keys, rate limits and private chats live in process memory

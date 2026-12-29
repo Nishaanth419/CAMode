@@ -83,6 +83,10 @@ jobs:
             org.opencontainers.image.revision=${{ env.COMMIT }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # An SBOM and full SLSA provenance travel with the image as attestations
+          # (`docker buildx imagetools inspect <image> --format '{{ json .SBOM }}'` reads them).
+          sbom: true
+          provenance: mode=max
 
       # Checked again after the build: main may have moved while it ran. The run for the newer commit
       # is queued behind this one (concurrency group) and moves :main itself.
