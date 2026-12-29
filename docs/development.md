@@ -84,7 +84,7 @@ app/
   investigations.py        The investigation workflow, its storage, and its agent tool
   options_math.py  Exact payoff analysis of any option position, in Decimal
   price_action.py  Prior-session highs and lows over daily candles
-  market_indices.py  Index prices for the strip at the top of every page (Yahoo Finance), and expiry days
+  market_indices.py  Index prices for the strip on every page and its See more list (Yahoo Finance), and expiry days
   number_check.py  Checks that answer figures match tool data
   sealing.py       Per-profile keypairs, PIN and recovery-code key wrapping, sealing
   unlock.py        Key setup, unlocking, recovery, and the in-memory unlocked sessions

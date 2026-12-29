@@ -1766,6 +1766,14 @@ async def list_market_indices(request: Request):
     return await market_indices.snapshot(snapshots.local_now())
 
 
+@app.get("/api/market/indices/all")
+async def list_every_market_index(request: Request):
+    """The "See more" list, Indian and world indices by group, on the same terms as the strip."""
+    if not signed_in_user_id(session_id(request)):
+        return profile_required()
+    return await market_indices.every_index(snapshots.local_now())
+
+
 # ── Portfolio snapshots ────────────────────────────────────────────────────────
 
 def _snapshot_summary(snapshot: dict[str, Any] | None) -> dict[str, Any] | None:
