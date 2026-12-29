@@ -487,11 +487,21 @@ html.sidebar-closed #sidebar .account-trigger { gap: 0; }
 .market-change { color: var(--text-muted); }
 .market-expiry { padding: 0 6px; border-radius: 4px; background: var(--surface-3); color: var(--text-soft); font-size: 12px; font-weight: 600; text-decoration: none; }
 /* Its own nowrap: the text-wrap rule on every p would undo the strip's. */
-.market-caption { flex-shrink: 0; margin: 0 0 0 auto; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-/* Where the prices come from and their time stay in view while the indices scroll under them. */
-@media (min-width: 901px) {
-  .market-caption { position: sticky; right: -32px; margin-right: -32px; padding: 0 32px 0 16px; border-left: 1px solid var(--border); background: var(--canvas); line-height: 39px; }
-}
+.market-caption { flex-shrink: 0; margin: 0; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+/* The prices' source and time and See more stay in view while the indices scroll under them. */
+.market-end { position: sticky; right: -32px; display: flex; flex-shrink: 0; align-self: stretch; align-items: center; gap: 16px; margin: 0 -32px 0 auto; padding: 0 32px 0 16px; border-left: 1px solid var(--border); background: var(--canvas); }
+.market-more { display: inline-flex; flex-shrink: 0; align-self: stretch; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
+.market-more:hover { text-decoration: underline; }
+.market-more:focus-visible { outline-offset: -2px; }
+.market-more .icon { width: 14px; height: 14px; }
+/* The panel See more opens: a name and its price, over the price's time and the change. */
+.market-groups { display: grid; gap: 16px; }
+.market-rows { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.market-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; padding: 8px 0; }
+.market-row + .market-row { border-top: 1px solid var(--border); }
+.market-row-name { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.market-row .market-price, .market-row .market-change { text-align: right; }
+.market-row-time { color: var(--text-muted); font-size: 12px; }
 /* The conversation search on All chats. */
 .search-box {
   display: flex;
@@ -1251,6 +1261,9 @@ body:not(.route-chat) #right-rail { display: none; }
   /* Ask AI on a phone: the chat header replaces the top bar, with Back and icon-only actions. */
   body.route-chat #topbar { display: none; }
   .market-strip { padding: 0 16px; }
+  /* Only the button stays in view here; the source and time scroll with the prices. */
+  .market-end { display: contents; }
+  .market-more { position: sticky; right: -16px; margin-right: -16px; margin-left: auto; padding: 0 16px 0 12px; border-left: 1px solid var(--border); background: var(--canvas); }
   .chat-head { gap: 4px; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); }
   .chat-back { display: grid; border: 0; }
   .chat-head .chat-head-button { width: var(--control-h); height: var(--control-h); justify-content: center; padding: 0; border: 0; background: transparent; color: var(--text-soft); }

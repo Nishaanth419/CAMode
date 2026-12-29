@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=86" />
+  <link rel="stylesheet" href="/css/app.css?v=88" />
   <script src="/js/boot.js?v=2"></script>
   <script src="https://cdn.plot.ly/plotly-4.1.1.min.js" integrity="sha384-AFNp2MtSm5/oZbEs/J19F/Ah57MEiVsoed8nE3fq2Wnccdl1u/EkyJ9XKKU8rt7+" crossorigin="anonymous" charset="utf-8" defer></script>
   <script src="/js/demo.js?v=6" defer></script>
@@ -38,7 +38,7 @@
   <script src="/js/app.js?v=65" defer></script>
   <script src="/js/pages.js?v=52" defer></script>
   <script src="/js/shell.js?v=7" defer></script>
-  <script src="/js/ticker.js?v=1" defer></script>
+  <script src="/js/ticker.js?v=3" defer></script>
   <script src="/js/rail.js?v=13" defer></script>
 </head>
 <body>
@@ -168,7 +168,10 @@
       <!-- Index prices on every page (js/ticker.js); hidden until there are some. -->
       <section id="market-strip" class="market-strip" aria-label="Market indices" tabindex="0" hidden>
         <ul id="market-list" class="market-list"></ul>
-        <p id="market-caption" class="market-caption"></p>
+        <div class="market-end">
+          <p id="market-caption" class="market-caption"></p>
+          <button id="market-more" class="market-more" type="button" aria-haspopup="dialog">See more <svg class="icon" aria-hidden="true"><use href="/icons.svg?v=4#ph-caret-right"></use></svg></button>
+        </div>
       </section>
 
       <header id="chat-head" class="chat-head">
@@ -864,6 +867,19 @@
         <button class="gate-secondary" type="button" data-close-allocation>Cancel</button>
         <button class="rail-button dialog-save" type="submit">Save</button>
       </div>
+    </form>
+  </dialog>
+  <!-- ── Every index, from the strip's See more (js/ticker.js) ─────────── -->
+  <dialog id="market-dialog" class="profile-dialog" aria-labelledby="market-title">
+    <form method="dialog">
+      <header class="dialog-head">
+        <h2 id="market-title">Market indices</h2>
+        <button class="icon-button" type="submit" aria-label="Close">
+          <svg class="icon" aria-hidden="true"><use href="/icons.svg?v=4#ph-x"></use></svg>
+        </button>
+      </header>
+      <p id="market-note" class="dialog-sub"></p>
+      <div id="market-groups" class="market-groups"></div>
     </form>
   </dialog>
   <dialog id="command-dialog" class="command-dialog" aria-label="Command menu">

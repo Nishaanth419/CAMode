@@ -28,11 +28,18 @@
 
 ## How
 
-- `app/market_indices.py`: one small request per index (five per refresh), cached in memory and shared by every profile. A failed try waits 5 minutes and the last prices stay, with their time, for up to a day.
+- `app/market_indices.py`: one small request for all five (Yahoo's spark endpoint takes up to 20 indices), cached in memory and shared by every profile. A failed try waits 5 minutes and the last prices stay, with their time, for up to a day.
 - `GET /api/market/indices`: signed-in profiles only. `MARKET_INDICES_ENABLED=false` turns it off.
 - `frontend/js/ticker.js` draws and polls; formatting helpers live in `finance.js`.
 - Expiry days: NIFTY every Tuesday; BANKNIFTY, MIDCPNIFTY and FINNIFTY the last Tuesday of the month; SENSEX every Thursday; the previous trading day when that is a holiday. Holidays are a hand-kept list per year; a year without a list shows no badge.
 
 ## Not included
 
-World indices (the globe button in the reference), clicking an index, choosing indices.
+Clicking an index, choosing indices.
+
+## Added later: See more
+
+- A **See more** button stays in view at the end of the strip and opens a side panel with every major index: India, US and Americas, Asia Pacific, Europe, Indian sectors.
+- Each row has its own time, because markets keep different hours.
+- `GET /api/market/indices/all` reads the extra indices (about 50) only while a panel is open, every 5 minutes, in three requests of up to 20 indices, separately from the strip. A failed request loses only its own indices, which keep their last prices.
+- `POLICY_VERSION` is unchanged: still only index names go to the same service, and nothing about a user.

@@ -47,7 +47,7 @@ Connecting a broker stores only what is needed to read it again: the OAuth token
 
 ## Index prices
 
-While someone has the app open, the server asks Yahoo Finance for five index prices: about once a minute in market hours and every 15 minutes otherwise. The requests are the same for everyone and name only the index; prices are kept in memory only.
+While someone has the app open, the server asks Yahoo Finance for five index prices: about once a minute in market hours and every 15 minutes otherwise. While someone has the **See more** list open, it also asks for about 50 other Indian and world indices every 5 minutes. The requests are the same for everyone and name only the indices; prices are kept in memory only.
 
 ## Holding logos
 

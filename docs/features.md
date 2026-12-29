@@ -159,7 +159,9 @@ The PDF is read in memory with [`casparser`](https://github.com/codereverser/cas
 Every page starts with the prices of NIFTY, SENSEX, BANKNIFTY, MIDCPNIFTY and FINNIFTY and their change since the previous close, refreshed about once a minute while the market is open (`app/market_indices.py`).
 
 - **Source.** Yahoo Finance, an unofficial feed. The strip shows the time of the prices; SENSEX runs about 15 minutes late. When Yahoo fails, the last prices stay for up to a day, then the strip hides.
-- **E** marks an index whose options expire today: NIFTY on Tuesdays, SENSEX on Thursdays, the others on the month's last Tuesday, or the trading day before when that is a holiday.
+- **See more** opens a panel with 58 indices: India, US and Americas (S&P 500, NASDAQ 100, Dow Jones...), Asia Pacific, Europe and Indian sectors. Each has its own time, in Indian time, and prices refresh every 5 minutes while the panel is open. GIFT Nifty is not there: Yahoo does not seem to have it.
+- For the first minutes after a delayed market opens there is a price but no change: Yahoo has nothing new to compare yet.
+- **E** marks an index whose options expire today: NIFTY on Tuesdays, SENSEX on Thursdays, BANKEX on the month's last Thursday, the other NSE ones (with NIFTY NEXT 50) on its last Tuesday, or the trading day before when that is a holiday.
 - **Every December**, add the next year's trading holidays to `TRADING_HOLIDAYS`. A year without a list shows no E badges.
 - **Before a public release**, check that Yahoo's terms allow this use, or change the source. `MARKET_INDICES_ENABLED=false` turns the strip off.
 

@@ -43,7 +43,7 @@ Moved out of the always-loaded CLAUDE.md. Read this when changing `deploy/`, the
 - `BACKUP_DIR` (default `~/ca-mode-backups`), `BACKUP_KEEP` (14), `BACKUP_ENABLED` (true): daily backups; `conftest.py` points `BACKUP_DIR` at a temp folder
 - `ZERODHA_MCP_URL` (`https://mcp.kite.trade/mcp`), `FYERS_MCP_URL`, `KOTAK_MCP_URL`, `UPSTOX_MCP_URL`, `DHAN_MCP_URL`, `GROWW_MCP_URL`: the brokers' MCP servers
 - `LOGO_DEV_TOKEN` (unset: stocks show a letter), `LOGOS_ENABLED` (true): holding logos (`logos.py`); `conftest.py` sets `LOGOS_ENABLED=false` and removes the token
-- `MARKET_INDICES_ENABLED` (true; `conftest.py` sets false): the index strip and its requests to Yahoo Finance (`market_indices.py`; outbound HTTPS to `query1.finance.yahoo.com`)
+- `MARKET_INDICES_ENABLED` (true; `conftest.py` sets false): the index strip, its See more list and their requests to Yahoo Finance (`market_indices.py`; outbound HTTPS to `query1.finance.yahoo.com`)
 - `PAGE_VIEWS_ENABLED` (true): anonymous local page-view counts
 - `PRICING_CONTACT_EMAIL`: address behind the `/pricing` buttons (unset or invalid: no buttons)
 - `DAILY_QUESTION_LIMIT` (unset: unlimited; never above `limits.FREE_DAILY_QUESTIONS` (10), a larger number is lowered to it; Free plan only), `RATE_LIMITS_ENABLED` (false), `TRUSTED_PROXY` (`cloudflare` behind a Tunnel only, `caddy` behind `deploy/docker-compose.caddy.yml` only), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY`: usage limits for a shared copy (`limits.py`); `conftest.py` clears them and the in-memory limiter for every test

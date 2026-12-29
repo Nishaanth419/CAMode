@@ -167,8 +167,9 @@ NOTICE: Final = (
         "title": "Index prices",
         "body": (
             "The strip at the top of every page shows prices of five Indian indices (such as NIFTY and SENSEX) from "
-            "Yahoo Finance. The server asks for them, not your browser, while someone has CA Mode open: about once a "
-            "minute in market hours and every 15 minutes otherwise. Each request names only the index and is the same for everyone, so "
+            "Yahoo Finance, and its See more button lists other Indian and world indices. The server asks for them, "
+            "not your browser: for the strip, while someone has CA Mode open, about once a minute in market hours and "
+            "every 15 minutes otherwise; for the list, while someone has it open, every 5 minutes. Each request names only the indices and is the same for everyone, so "
             "it says nothing about you or your holdings; Yahoo sees this server's network address. The prices are "
             "kept in memory only."
         ),

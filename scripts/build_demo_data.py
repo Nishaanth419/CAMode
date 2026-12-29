@@ -35,7 +35,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import agent, main, mcp_client, portfolio_math, privacy, snapshots, users  # noqa: E402
+from app import agent, main, market_indices, mcp_client, portfolio_math, privacy, snapshots, users  # noqa: E402
 from app.portfolio_math import HOLDINGS_PREFIX  # noqa: E402
 
 OUTPUT = REPOSITORY_ROOT / "frontend" / "demo" / "data.json"
@@ -173,6 +173,24 @@ SAMPLE_INDICES = {
 }
 
 
+def sample_every_index() -> dict[str, Any]:
+    """The See more list in the demo: the strip's sample rows, and made-up round figures for the rest."""
+    strip = {row["id"]: row for row in SAMPLE_INDICES["indices"]}
+
+    def sample(place: int, index: Any) -> dict[str, Any]:
+        price = 15.0 if "vix" in index.id else 5000.0 + 1000 * place
+        pct = (0.4, -0.2, 0.6, -0.5, 0.1)[place % 5]
+        return strip.get(index.id) or {
+            "id": index.id, "label": index.label, "price": price, "change": round(price * pct / 100, 2), "changePct": pct,
+            "asOf": None, "expiresToday": False,
+        }
+
+    return {
+        "available": True, "refreshSeconds": None, "source": SAMPLE_INDICES["source"],
+        "groups": [{"title": group.title, "indices": [sample(place, index) for place, index in enumerate(group.indices)]} for group in market_indices.GROUPS],
+    }
+
+
 def presentable(answer: str) -> bool:
     """A recorded answer is shown to every visitor, so keep only ones the app's own checks raised nothing on."""
     text = answer.strip()
@@ -249,6 +267,7 @@ def main_build() -> None:
                      "/api/holdings/combined"):
             record(client, path)
         recorded["GET /api/market/indices"] = {"status": 200, "body": SAMPLE_INDICES}
+        recorded["GET /api/market/indices/all"] = {"status": 200, "body": sample_every_index()}
         for days in (7, 30, 90, 180, 365):
             record(client, f"/api/snapshots?days={days}")
         for goal in record(client, "/api/goals").get("goals", []):
