@@ -458,6 +458,40 @@ html.sidebar-closed #sidebar .account-trigger { gap: 0; }
   border-bottom: 1px solid var(--border);
 }
 .topbar-brand { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; color: var(--text); font-size: 16px; font-weight: 600; text-decoration: none; }
+/* Index prices above every page (ticker.js). Only the strip scrolls sideways, never the page. */
+.market-strip {
+  /* Holds the badges' hidden text, which would otherwise widen the page. */
+  position: relative;
+  display: flex;
+  min-height: 40px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 24px;
+  padding: 0 32px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.market-strip[hidden] { display: none; }
+.market-strip::-webkit-scrollbar { display: none; }
+.market-strip:focus-visible { outline-offset: -2px; }
+.market-list { display: flex; flex-shrink: 0; gap: 24px; margin: 0; padding: 0; list-style: none; }
+.market-item { display: inline-flex; align-items: center; gap: 8px; }
+.market-name { color: var(--text); font-weight: 600; }
+.market-price { color: var(--text); }
+.market-change { color: var(--text-muted); }
+.market-expiry { padding: 0 6px; border-radius: 4px; background: var(--surface-3); color: var(--text-soft); font-size: 12px; font-weight: 600; text-decoration: none; }
+/* Its own nowrap: the text-wrap rule on every p would undo the strip's. */
+.market-caption { flex-shrink: 0; margin: 0 0 0 auto; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+/* Where the prices come from and their time stay in view while the indices scroll under them. */
+@media (min-width: 901px) {
+  .market-caption { position: sticky; right: -32px; margin-right: -32px; padding: 0 32px 0 16px; border-left: 1px solid var(--border); background: var(--canvas); line-height: 39px; }
+}
 /* The conversation search on All chats. */
 .search-box {
   display: flex;
@@ -1216,6 +1250,7 @@ body:not(.route-chat) #right-rail { display: none; }
 
   /* Ask AI on a phone: the chat header replaces the top bar, with Back and icon-only actions. */
   body.route-chat #topbar { display: none; }
+  .market-strip { padding: 0 16px; }
   .chat-head { gap: 4px; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); }
   .chat-back { display: grid; border: 0; }
   .chat-head .chat-head-button { width: var(--control-h); height: var(--control-h); justify-content: center; padding: 0; border: 0; background: transparent; color: var(--text-soft); }
@@ -2106,7 +2141,7 @@ body.gate-open #app { visibility: hidden; }
 @media print {
   body { overflow: visible; background: #fff; }
   #app { display: block; height: auto; }
-  #sidebar, #topbar, #right-rail, #tabbar, #chat-scroll, #input-area, .page-actions, .page-chips, .table-action, .seg, .returns-tabs { display: none !important; }
+  #sidebar, #topbar, #market-strip, #right-rail, #tabbar, #chat-scroll, #input-area, .page-actions, .page-chips, .table-action, .seg, .returns-tabs { display: none !important; }
   #page-view { overflow: visible; padding: 0; }
   .panel { box-shadow: none; break-inside: avoid; }
   body #home-networth-value { background: none; color: #000; -webkit-text-fill-color: #000; }

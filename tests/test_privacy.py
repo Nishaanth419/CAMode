@@ -325,7 +325,7 @@ def test_notice_covers_backups_cloudflare_and_credits(monkeypatch):
     assert "monthly credits" in limits_text and "top-up credits" in limits_text
     assert "in progress" in limits_text
     assert "credits used this month" in sections["What whoever runs CA Mode can see"]
-    assert privacy.POLICY_VERSION == "2026-11-17.2"
+    assert privacy.POLICY_VERSION == "2026-12-29.1"
 
 
 def test_capture_finishing_after_switch_to_private_is_not_stored(client, signed_in):
@@ -344,6 +344,13 @@ def test_notice_names_mfapi():
     assert "only those five funds" in public
 
 
+def test_notice_names_yahoo_for_index_prices():
+    sections = {section["title"]: section["body"] for section in privacy.NOTICE}
+
+    prices = sections["Index prices"]
+    assert "Yahoo Finance" in prices and "nothing about you" in prices and "not your browser" in prices
+
+
 def test_notice_mentions_logos():
     sections = {section["title"]: section["body"] for section in privacy.NOTICE}
 
@@ -352,7 +359,7 @@ def test_notice_mentions_logos():
     assert "shared" in logos and "export" in logos and "letter" in logos
     assert "up to 10" in logos and "network address" in logos and "signed" in logos
     assert "(logo.dev)" not in logos and "never your name, your amounts or your other holdings" not in logos
-    assert privacy.POLICY_VERSION == "2026-11-17.2"
+    assert privacy.POLICY_VERSION == "2026-12-29.1"
 
 
 def test_notice_names_the_tax_slab():

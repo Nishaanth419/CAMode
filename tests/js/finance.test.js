@@ -715,3 +715,33 @@ test('taxEstimate says when gains are left out of the estimate', () => {
   assert.deepEqual(finance.taxEstimate({ status: 'partial', total: 900, missing: ['slab', 'funds'] }),
     { short: '₹900 + more', note: `${finance.TAX_SLAB_NOTE} Some gains are not in this estimate; the funds are listed below.` });
 });
+
+/* ── Index strip ─────────────────────────────────────────────────────── */
+const TODAY_10AM = Date.UTC(2026, 11, 29, 4, 30); // 10:00 am in India
+
+test('an index shows its price, its move and a tone, with a minus on falls', () => {
+  assert.deepEqual(finance.indexFigure({ price: 125410, change: 19.35, changePct: 0.08, asOf: TODAY_10AM }, TODAY_10AM),
+    { price: '1,25,410.00', change: '19.35 (0.08%)', tone: 'is-up', asOf: '10:00 am' });
+  const fall = finance.indexFigure({ price: 63300, change: -1091.75, changePct: -1.7, asOf: TODAY_10AM }, TODAY_10AM);
+  assert.equal(fall.change, '−1,091.75 (−1.70%)');
+  assert.equal(fall.tone, 'is-down');
+});
+
+test('an unchanged index has no tone and a missing one is a dash, never zero', () => {
+  const flat = finance.indexFigure({ price: 100, change: 0, changePct: 0, asOf: null });
+  assert.deepEqual([flat.change, flat.tone, flat.asOf], ['0.00 (0.00%)', '', '']);
+  const missing = finance.indexFigure({ price: null, change: null, changePct: null, asOf: null });
+  assert.deepEqual([missing.price, missing.change, missing.tone], ['—', '', '']);
+  const noPrevious = finance.indexFigure({ price: 100, change: null, changePct: null, asOf: null });
+  assert.deepEqual([noPrevious.price, noPrevious.change], ['100.00', '']);
+});
+
+test('the strip says how old its prices are, in Indian time', () => {
+  const at = (...times) => ({ source: 'Yahoo Finance', indices: times.map((asOf) => ({ asOf })) });
+  assert.equal(finance.indexCaption(at(TODAY_10AM, TODAY_10AM - 30_000), TODAY_10AM), 'Yahoo Finance · 10:00 am');
+  assert.equal(finance.indexCaption(at(TODAY_10AM, TODAY_10AM - 15 * 60_000, null), TODAY_10AM), 'Yahoo Finance · 9:45 am to 10:00 am');
+  assert.equal(finance.indexCaption(at(TODAY_10AM), TODAY_10AM + 86_400_000), 'Yahoo Finance · 29 Dec, 10:00 am');
+  // 29 Dec, 11 pm UTC is already the 30th in India.
+  assert.equal(finance.marketTime(TODAY_10AM, Date.UTC(2026, 11, 29, 23, 0)), '29 Dec, 10:00 am');
+  assert.equal(finance.indexCaption({ source: 'Sample prices', indices: [{ asOf: null }] }), 'Sample prices');
+});

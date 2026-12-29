@@ -74,6 +74,7 @@ cp .env.example .env
 | `FUND_STALE_DAYS` | `5` | Fund figures: days after a scheme's NAV date before its returns are marked old |
 | `LOGO_DEV_TOKEN` | – | logo.dev publishable key: lets holdings show company logos for stocks (unset: stocks show a letter; fund logos come from INDmoney and need no key) |
 | `LOGOS_ENABLED` | `true` | Set to `false` to turn holding logos off |
+| `MARKET_INDICES_ENABLED` | `true` | Set to `false` to turn off the [index strip](features.md#index-strip) and its requests to Yahoo Finance |
 | `APP_DATA_DIR` | `.data/` | Folder for the SQLite database |
 | `BACKUP_DIR` | `~/ca-mode-backups` | Where daily database backups are written |
 | `BACKUP_KEEP` | `14` | How many backups to keep |

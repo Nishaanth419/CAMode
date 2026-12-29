@@ -52,6 +52,7 @@ flowchart TD
 | `GET /api/snapshots?days=30` | Latest snapshot summary and net-worth history; with broker history also `includesBrokers` and, per point, `combinedInr` and `combined` |
 | `POST /api/snapshots/refresh` | Capture a snapshot now |
 | `GET /api/backups`, `POST /api/backups` | Backup status (directory, count, latest, schedule) or back up the whole database now; any signed-in profile on a copy without an admin page, `404` with `ADMIN_EMAILS` set (use `/api/admin/backups`) |
+| `GET /api/market/indices` | Prices for the index strip: `{available, marketOpen, refreshSeconds, source, indices}`, each index with `id`, `label`, `price`, `change`, `changePct`, `asOf` (ms) and `expiresToday`; a figure Yahoo did not give is `null`. `refreshSeconds` says when to ask again (`null`: turned off). Any signed-in profile; does not extend the session |
 | `GET /api/providers` | Configured AI providers |
 | `GET /api/tools` | INDmoney tools available to the signed-in profile |
 | `GET /api/brokers` | `{brokers, limit, connected}`: INDmoney first, then Zerodha, FYERS, Kotak Neo, Upstox, Dhan and Groww, each with `broker`, `name`, `auth` (`indmoney_oauth`, `mcp_login_tool`, `mcp_login_qr`, `oauth`), `status` (`disconnected`, `pending`, `connected`, `needs_login`), `logo` (`/brokers/<id>.png`), `holdingsAt`, `checkedAt`, `needsAttention`; `limit` is the plan's broker limit (`null` when none) and `connected` the count now |

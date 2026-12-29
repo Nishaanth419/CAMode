@@ -9,6 +9,7 @@
 - [Goals and saved context](#goals-and-saved-context)
 - [Brokers](#brokers)
 - [Holdings at other brokers (CAS)](#holdings-at-other-brokers-cas)
+- [Index strip](#index-strip)
 - [Demo without signing in](#demo-without-signing-in)
 
 ## Use the agents
@@ -152,6 +153,15 @@ flowchart LR
 ```
 
 The PDF is read in memory with [`casparser`](https://github.com/codereverser/casparser), offline. Only the holdings are kept (name, ISIN, broker, units, price, value, and cost where the statement gives one), sealed with your PIN like snapshots; the last 12 statements are kept. The PDF, its password, and your name, PAN, address, contact details, and DP/client IDs are never stored. CAS figures are as of the statement date, not live, and overlap INDmoney's, so the agent never adds the two together. Demat statements usually give no purchase cost for shares, so their P&L covers only holdings with a cost.
+
+## Index strip
+
+Every page starts with the prices of NIFTY, SENSEX, BANKNIFTY, MIDCPNIFTY and FINNIFTY and their change since the previous close, refreshed about once a minute while the market is open (`app/market_indices.py`).
+
+- **Source.** Yahoo Finance, an unofficial feed. The strip shows the time of the prices; SENSEX runs about 15 minutes late. When Yahoo fails, the last prices stay for up to a day, then the strip hides.
+- **E** marks an index whose options expire today: NIFTY on Tuesdays, SENSEX on Thursdays, the others on the month's last Tuesday, or the trading day before when that is a holiday.
+- **Every December**, add the next year's trading holidays to `TRADING_HOLIDAYS`. A year without a list shows no E badges.
+- **Before a public release**, check that Yahoo's terms allow this use, or change the source. `MARKET_INDICES_ENABLED=false` turns the strip off.
 
 ## Demo without signing in
 

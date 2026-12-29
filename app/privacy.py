@@ -37,7 +37,8 @@ from .db import connect_db
 # 2026-11-13.2: the optional income-tax slab profile field (mutual fund tax estimates).
 # 2026-11-17.1: holding logos (tickers sent to logo.dev, fund ids to INDmoney, shared logo files).
 # 2026-11-17.2: Zerodha and FYERS sign in with OAuth, so their tokens are kept like Upstox's, not a session id.
-POLICY_VERSION: Final = "2026-11-17.2"
+# 2026-12-29.1: index prices fetched from Yahoo Finance for the strip at the top of every page.
+POLICY_VERSION: Final = "2026-12-29.1"
 
 StorageMode = Literal["device", "private"]
 RetentionDays = Literal[30, 90, 180, 365]
@@ -160,6 +161,16 @@ NOTICE: Final = (
             "liquid funds from mfapi.in and adds each day's NAV from the AMFI file. Those requests name only those "
             "five funds and send nothing about you or your holdings. The NAVs are stored in the same SQLite file, are "
             "not linked to any profile, and are not part of your export."
+        ),
+    },
+    {
+        "title": "Index prices",
+        "body": (
+            "The strip at the top of every page shows prices of five Indian indices (such as NIFTY and SENSEX) from "
+            "Yahoo Finance. The server asks for them, not your browser, while someone has CA Mode open: about once a "
+            "minute in market hours and every 15 minutes otherwise. Each request names only the index and is the same for everyone, so "
+            "it says nothing about you or your holdings; Yahoo sees this server's network address. The prices are "
+            "kept in memory only."
         ),
     },
     {

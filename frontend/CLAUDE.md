@@ -3,7 +3,7 @@
 Rules for editing `frontend/` (static HTML/CSS/JS, installable PWA, no build step). Page-by-page detail: `docs/architecture/frontend.md`.
 
 - Bump the `?v=` cache-busters in `index.html` and `CACHE_NAME` in `sw.js` whenever an asset changes, or browsers and the service worker keep the old files.
-- Script load order matters: `finance.js` first, then `trace.js`, `ui.js`, `app.js`, `pages.js` (uses `app.js` globals), `rail.js` last. `finance.js`, `trace.js` and `ui.js` are pure helpers exported for Node tests (`tests/js/`); keep DOM access out of them.
+- Script load order matters: `finance.js` first, then `trace.js`, `ui.js`, `app.js`, `pages.js` (uses `app.js` globals), `shell.js`, `ticker.js`, `rail.js` last. `finance.js`, `trace.js` and `ui.js` are pure helpers exported for Node tests (`tests/js/`); keep DOM access out of them.
 - The Content-Security-Policy blocks inline handlers: use `data-*` attributes and delegated listeners (`data-prompt`, `data-set-chart-view`, ...), never `onclick=`.
 - The browser formats figures and never computes ones the server provides (plans, returns, tax, history come from the API). Missing is shown as "—" or a note, never 0.
 - Update `TAX_RULES`, its label and `tests/js/finance.test.js` after each budget; goal maths in `finance.js` must match `app/goal_planning.py`.

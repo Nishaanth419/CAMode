@@ -25,6 +25,7 @@ from cryptography.fernet import Fernet
 os.environ["APP_DATA_DIR"] = tempfile.mkdtemp(prefix="camode-demo-")
 os.environ["APP_MASTER_KEY"] = Fernet.generate_key().decode()
 os.environ["SNAPSHOT_SCHEDULER_ENABLED"] = "false"
+os.environ["MARKET_INDICES_ENABLED"] = "false"
 os.environ["BACKUP_DIR"] = os.path.join(os.environ["APP_DATA_DIR"], "backups")
 for name in ("DAILY_QUESTION_LIMIT", "RATE_LIMITS_ENABLED", "TURNSTILE_SITE_KEY", "GOOGLE_CLIENT_ID", "ADMIN_EMAILS"):
     os.environ.pop(name, None)
@@ -158,6 +159,19 @@ CHATS = [
 
 ATTEMPTS = 4
 
+# The index strip in the demo: made-up prices labelled as samples, never read from Yahoo Finance.
+SAMPLE_INDICES = {
+    "available": True, "marketOpen": False, "refreshSeconds": None, "source": "Sample prices",
+    "indices": [
+        {"id": index_id, "label": label, "price": price_, "change": change, "changePct": pct, "asOf": None, "expiresToday": expires}
+        for index_id, label, price_, change, pct, expires in (
+            ("nifty", "NIFTY", 25000.0, 100.0, 0.4, True), ("sensex", "SENSEX", 82000.0, 246.0, 0.3, False),
+            ("banknifty", "BANKNIFTY", 60000.0, -120.0, -0.2, False), ("midcpnifty", "MIDCPNIFTY", 14000.0, 70.0, 0.5, False),
+            ("finnifty", "FINNIFTY", 28000.0, -28.0, -0.1, False),
+        )
+    ],
+}
+
 
 def presentable(answer: str) -> bool:
     """A recorded answer is shown to every visitor, so keep only ones the app's own checks raised nothing on."""
@@ -234,6 +248,7 @@ def main_build() -> None:
                      "/api/decisions", "/api/context", "/api/cas", "/api/backups", "/api/tools", "/api/brokers",
                      "/api/holdings/combined"):
             record(client, path)
+        recorded["GET /api/market/indices"] = {"status": 200, "body": SAMPLE_INDICES}
         for days in (7, 30, 90, 180, 365):
             record(client, f"/api/snapshots?days={days}")
         for goal in record(client, "/api/goals").get("goals", []):
